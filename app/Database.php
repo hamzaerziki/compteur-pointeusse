@@ -197,6 +197,10 @@ function db_devices(string $type): array {
     return $out;
 }
 
+function db_delete_device(string $type, string $id): void {
+    db_exec('DELETE FROM devices WHERE type = ? AND id = ?', [$type, $id]);
+}
+
 function db_upsert_device_state(string $type, string $key, array $state): void {
     $ip = $state['ip'] ?? null;
     if ($ip === null && strpos($key, ':') !== false) $ip = explode(':', $key, 2)[0];

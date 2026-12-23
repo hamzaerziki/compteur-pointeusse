@@ -27,6 +27,8 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
     $sendSummary = !empty($h['send_hourly_summary']);
     $suppressNetworkAlerts = !array_key_exists('suppress_when_network_down', $cfg['alerts'] ?? [])
         || !empty($cfg['alerts']['suppress_when_network_down']);
+    $defaultPort = (int)($c['port'] ?? 80);
+    $timeout = (int)($h['connect_timeout'] ?? ($c['connect_timeout'] ?? 3));
 
     $okList = [];
     $koList = [];
@@ -43,17 +45,12 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
             if ($ip === '') continue;
             $key = $boutiqueCode . '|' . $ip;
 
-            $raw = @datafetchSummary($ip);
-            $isOk = is_string($raw) && trim($raw) !== ''
-                && stripos($raw, 'Error') === false
-                && stripos($raw, 'Bad Request') === false;
-            $todayEntries = null;
-            if ($isOk && preg_match('/EnteredSubtotal\s*\.\s*Today\s*=\s*(\d+)/i', $raw, $m)) {
-                $todayEntries = (int)$m[1];
-            }
+            [$host, $port] = compteur_target_host($ip, $defaultPort);
+            $check = app_port_probe($host, $port, $timeout);
+            $isOk = $check['ok'];
 
             $prev = $devicesState[$key] ?? ['status'=>null, 'last_alert_at'=>null, 'last_ok_at'=>null, 'last_ko_at'=>null];
-            $item = ['boutiqueCode'=>$boutiqueCode, 'boutiqueName'=>$boutiqueName, 'ip'=>$ip, 'today_entries'=>$todayEntries];
+            $item = ['boutiqueCode'=>$boutiqueCode, 'boutiqueName'=>$boutiqueName, 'ip'=>$ip, 'port'=>$port, 'ping_ms'=>$check['ms'] ?? null];
 
             if ($isOk) {
                 $okList[] = $item;
@@ -67,14 +64,15 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
                     'last_ok_at'=>$now,
                     'last_seen_name'=>$boutiqueName,
                     'last_error'=>null,
-                    'today_entries'=>$todayEntries,
+                    'ping_ms'=>$check['ms'] ?? null,
                     'boutiqueCode'=>$boutiqueCode,
                     'boutiqueName'=>$boutiqueName,
                     'ip'=>$ip,
+                    'port'=>$port,
                 ]);
-                app_log("[COMPTEUR-HEALTH][OK] $boutiqueCode ($boutiqueName) $ip today=" . ($todayEntries ?? '-'), $log);
+                app_log("[COMPTEUR-HEALTH][OK] $boutiqueCode ($boutiqueName) $host:$port ping=" . ($check['ms'] ?? '-') . 'ms', $log);
             } else {
-                $error = 'Summary endpoint indisponible ou reponse invalide';
+                $error = 'Port ' . $host . ':' . $port . ' injoignable (' . ($check['error'] ?? 'timeout') . ')';
                 $koList[] = $item;
                 $shouldAlert = ($prev['status'] ?? null) !== 'ko';
                 if (!$shouldAlert) {
@@ -89,11 +87,13 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
                     'last_seen_name'=>$boutiqueName,
                     'last_error'=>$error,
                     'today_entries'=>null,
+                    'ping_ms'=>null,
                     'boutiqueCode'=>$boutiqueCode,
                     'boutiqueName'=>$boutiqueName,
                     'ip'=>$ip,
+                    'port'=>$port,
                 ]);
-                $path = network_path_for_ip(explode(':', $ip)[0]);
+                $path = network_path_for_ip($host);
                 if ($shouldAlert && $suppressNetworkAlerts && network_path_is_down($path)) {
                     $shouldAlert = false;
                     $suppressed[] = $item + ['path'=>$path, 'reason'=>'network_down'];
@@ -143,7 +143,7 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
     if ($sendSummary) {
         $subject = '[COMPTEUR-HORAIRE] Etat horaire - ' . count($okList) . ' OK / ' . count($koList) . ' KO';
         $body = "Verification horaire des compteurs.\n\nDate: $now\nOK: " . count($okList) . "\nKO: " . count($koList) . "\n\n";
-        foreach ($okList as $o) $body .= "- OK | {$o['boutiqueCode']} | {$o['boutiqueName']} | {$o['ip']} | aujourd'hui=" . ($o['today_entries'] ?? '-') . "\n";
+        foreach ($okList as $o) $body .= "- OK | {$o['boutiqueCode']} | {$o['boutiqueName']} | {$o['ip']} | port={$o['port']} | ping=" . ($o['ping_ms'] ?? '-') . "ms\n";
         foreach ($koList as $k) $body .= "- KO | {$k['boutiqueCode']} | {$k['boutiqueName']} | {$k['ip']}\n";
         $mailResults['summary'] = $mailer->send($subject, $body);
         app_log('[COMPTEUR-HEALTH] Summary mail: ' . json_encode($mailResults['summary']), $log);

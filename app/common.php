@@ -66,22 +66,44 @@ function read_json_file(string $path, $default) {
     return $data === null ? $default : $data;
 }
 
+function app_port_probe(string $host, int $port, int $timeout = 3): array {
+    $start = microtime(true);
+    $errno = 0; $errstr = '';
+    $fp = @fsockopen($host, $port, $errno, $errstr, $timeout);
+    $ms = (int)round((microtime(true) - $start) * 1000);
+    if ($fp) { fclose($fp); return ['ok'=>true,'ms'=>$ms]; }
+    return ['ok'=>false,'ms'=>$ms,'error'=>trim(($errstr ?: 'Connection failed') . ' (' . $errno . ')')];
+}
+
+function compteur_target_host(string $ip, int $defaultPort = 80): array {
+    $ip = trim($ip);
+    $port = $defaultPort;
+    if (strpos($ip, ':') !== false) {
+        [$host, $maybePort] = explode(':', $ip, 2);
+        if (ctype_digit($maybePort)) { $port = (int)$maybePort; $ip = $host; }
+    }
+    return [$ip, $port];
+}
+
 function merge_custom_compteurs(array $boutiques, array $cfg): array {
     $customFile = $cfg['compteur']['custom_file'] ?? (__DIR__ . '/data/compteurs_custom.php');
     if (!file_exists($customFile)) return $boutiques;
     $custom = require $customFile;
     if (!is_array($custom)) return $boutiques;
     foreach ($custom as $code => $data) {
-        if (!array_key_exists($code, $boutiques)) $boutiques[$code] = $data;
+        if (!is_array($data)) continue;
+        if (!empty($data['disabled'])) { unset($boutiques[$code]); continue; }
+        $boutiques[$code] = $data;
     }
     return $boutiques;
 }
 
-function write_json_file(string $path, $data): void {
+function write_json_file(string $path, $data): bool {
     ensure_dir(dirname($path));
     $tmp = $path . '.tmp';
-    file_put_contents($tmp, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-    rename($tmp, $path);
+    if (@file_put_contents($tmp, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === false) return false;
+    if (!@rename($tmp, $path)) { @unlink($tmp); return false; }
+    return true;
 }
 
 function slugify(string $s): string {

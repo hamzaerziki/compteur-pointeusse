@@ -5,12 +5,7 @@ require_once __DIR__ . '/Mailer.php';
 require_once __DIR__ . '/ZKTecoClient.php';
 
 function pointeuse_check_port(string $ip, int $port, int $timeout): array {
-    $start = microtime(true);
-    $errno = 0; $errstr = '';
-    $fp = @fsockopen($ip, $port, $errno, $errstr, $timeout);
-    $ms = (int)round((microtime(true) - $start) * 1000);
-    if ($fp) { fclose($fp); return ['ok'=>true,'ms'=>$ms]; }
-    return ['ok'=>false,'ms'=>$ms,'error'=>"$errstr ($errno)"];
+    return app_port_probe($ip, $port, $timeout);
 }
 
 function pointeuse_health_run(array $cfg): array {

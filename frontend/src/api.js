@@ -66,6 +66,9 @@ export const api = {
   pruneNow: () => request('prune_now'),
   ackAlert: (id) => request('alerts_ack', { method: 'POST', body: { id } }),
   exportCsv: (kind) => `${BASE}/api.php?action=export_csv&kind=${encodeURIComponent(kind)}`,
+  devicesManageList: () => request('devices_manage_list'),
+  devicesManageSave: (payload) => request('devices_manage_save', { method: 'POST', body: payload }),
+  devicesManageDelete: (payload) => request('devices_manage_delete', { method: 'POST', body: payload }),
   outputList: () => request('output_list'),
   outputFileUrl: (folder, file, preview = false) => `${BASE}/api.php?action=output_file&folder=${encodeURIComponent(folder)}&file=${encodeURIComponent(file)}${preview ? '&preview=1' : ''}`,
 }

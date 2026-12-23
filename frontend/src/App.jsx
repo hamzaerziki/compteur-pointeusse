@@ -6,6 +6,7 @@ const NAV = [
   { id: 'devices', label: 'Parc / Etat', icon: 'devices', perm: 'view' },
   { id: 'compteurs', label: 'Compteurs', icon: 'counter', perm: 'view' },
   { id: 'pointeuses', label: 'Pointeuses', icon: 'finger', perm: 'view' },
+  { id: 'devices_manage', label: 'Appareils (IP / Port)', icon: 'settings', perm: 'view' },
   { id: 'registry', label: 'Suivi Installations', icon: 'shield', perm: 'view' },
   { id: 'files', label: 'Fichiers / Sorties', icon: 'folder', perm: 'view' },
   { id: 'logs', label: 'Journaux', icon: 'log', perm: 'logs' },
@@ -70,6 +71,7 @@ export default function App() {
   const [dbStats, setDbStats] = useState(null)
   const [settingsLoading, setSettingsLoading] = useState(false)
   const [registry, setRegistry] = useState(null)
+  const [deviceManager, setDeviceManager] = useState(null)
   const [saving, setSaving] = useState(false)
   const [testingMail, setTestingMail] = useState(false)
   const [backups, setBackups] = useState([])
@@ -124,6 +126,10 @@ const [outputs, setOutputs] = useState(null)
     try { const d = await api.registryList(); setRegistry(d) }
     catch (e) { if (e.status === 401) setAuthUser(null); else setError(e.message) }
   }
+  async function loadDeviceManager() {
+    try { const d = await api.devicesManageList(); setDeviceManager(d) }
+    catch (e) { if (e.status === 401) setAuthUser(null); else setError(e.message) }
+  }
   async function loadOutputs() {
     try { const d = await api.outputList(); setOutputs(d) }
     catch (e) { if (e.status === 401) setAuthUser(null); else setError(e.message) }
@@ -153,6 +159,7 @@ const [outputs, setOutputs] = useState(null)
   useEffect(() => { if (authUser && page === 'logs') loadLogs() }, [page, authUser])
   useEffect(() => { if (authUser && page === 'settings' && !settings) loadSettings() }, [page, authUser])
   useEffect(() => { if (authUser && page === 'registry') loadRegistry() }, [page, authUser])
+  useEffect(() => { if (authUser && page === 'devices_manage') loadDeviceManager() }, [page, authUser])
   useEffect(() => { if (authUser && page === 'files') loadOutputs() }, [page, authUser])
   useEffect(() => {
     if (!authUser) return
@@ -275,6 +282,7 @@ const [outputs, setOutputs] = useState(null)
               {page === 'devices' && <Devices rows={mergedDevices} canRun={can(authUser,'run')} canHealth={can(authUser,'health')} onRunAll={() => runNow('all')} onHealth={() => checkHealth('compteur')} onPointeuse={() => runNow('pointeuse')} running={running} />}
               {page === 'compteurs' && <Compteurs status={status} rows={compteurRows} canRun={can(authUser,'run')} canHealth={can(authUser,'health')} onRun={opts => runNow('compteur', opts)} onHealth={() => checkHealth('compteur')} running={running} startDate={extractStart} endDate={extractEnd} setStartDate={setExtractStart} setEndDate={setExtractEnd} />}
               {page === 'pointeuses' && <Pointeuses status={status} rows={pointeuseRows} canRun={can(authUser,'run')} canHealth={can(authUser,'health')} onRun={() => runNow('pointeuse')} onHealth={() => checkHealth('pointeuse')} running={running} />}
+              {page === 'devices_manage' && <DeviceManager data={deviceManager} onReload={loadDeviceManager} canEdit={can(authUser,'run')} onNotice={setNotice} onError={setError} />}
               {page === 'registry' && <Registry registry={registry} onReload={loadRegistry} canEdit={can(authUser,'run')} onNotice={setNotice} onError={setError} />}
               {page === 'files' && <Files outputs={outputs} onReload={loadOutputs} />}
               {page === 'logs' && <Logs lines={logs} alerts={alerts} loading={logsLoading} onRefresh={loadLogs} onAck={ackAlert} />}
@@ -1267,6 +1275,104 @@ function Field({ label, hint, children, full }) {
     </label>
   )
 }
+function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
+  const [tab, setTab] = useState('compteur')
+  const [draft, setDraft] = useState({ type:'compteur', code:'', name:'', ip:'', port:80, machineNo:'' })
+  const [busy, setBusy] = useState(false)
+  const [probe, setProbe] = useState(null)
+
+  const rows = tab === 'compteur' ? (data?.compteurs || []) : (data?.pointeuses || [])
+
+  function switchTab(t) {
+    setTab(t); setProbe(null)
+    setDraft({ type:t, code:'', name:'', ip:'', port:t==='compteur'?80:4370, machineNo:'' })
+  }
+  function edit(row) {
+    setProbe(null)
+    setDraft({
+      type:tab,
+      code:tab==='compteur' ? row.code : '',
+      id:tab==='pointeuse' ? row.id : '',
+      name:row.name || '',
+      ip:row.ip || '',
+      port:row.port || (tab==='compteur'?80:4370),
+      machineNo:row.machineNo || '',
+    })
+  }
+  function reset() { setProbe(null); switchTab(tab) }
+
+  async function save(e) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const d = await api.devicesManageSave(draft)
+      setProbe(d.probe || null)
+      onNotice(d.message || 'Appareil enregistre.')
+      reset()
+      await onReload()
+    } catch (err) { onError(err.message) } finally { setBusy(false) }
+  }
+  async function remove(row) {
+    if (!window.confirm(`Supprimer ${row.name || row.code || row.id} (${row.ip}:${row.port}) ?`)) return
+    setBusy(true)
+    try {
+      const payload = tab === 'compteur' ? { type:'compteur', code:row.code } : { type:'pointeuse', id:row.id }
+      const d = await api.devicesManageDelete(payload)
+      onNotice(d.message || 'Appareil supprime.')
+      await onReload()
+    } catch (err) { onError(err.message) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="stack">
+      <Panel title="Gestion des appareils (Ajouter / Modifier / Supprimer)" desc="Ajoutez ou modifiez un compteur ou une pointeuse : nom, IP et port. La verification UP/DOWN teste uniquement le port (TCP), sans faire d'extraction."
+        action={<button className="btn btn-secondary btn-sm" onClick={onReload}><Icon name="refresh" size={16} /> Rafraichir</button>}>
+        <div className="toolbar" style={{ marginBottom: 14 }}>
+          <button className={`filter-chip ${tab==='compteur'?'active':''}`} onClick={()=>switchTab('compteur')}>Compteurs ({data?.compteurs?.length || 0})</button>
+          <button className={`filter-chip ${tab==='pointeuse'?'active':''}`} onClick={()=>switchTab('pointeuse')}>Pointeuses ({data?.pointeuses?.length || 0})</button>
+        </div>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>{tab==='compteur'?'Code':'ID'}</th><th>Nom / Boutique</th><th>IP</th><th>Port</th><th>Origine</th>{canEdit ? <th>Actions</th> : null}</tr></thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={tab==='compteur' ? r.code : (r.id || r.ip + ':' + r.port)}>
+                  <td className="mono">{tab==='compteur' ? r.code : (r.machineNo || r.id)}</td>
+                  <td className="cell-name">{fmt(r.name)}</td>
+                  <td className="cell-ip">{fmt(r.ip)}</td>
+                  <td className="mono">{r.port}</td>
+                  <td className="small muted">{fmt(r.source || 'fichier')}</td>
+                  {canEdit ? <td className="toolbar">
+                    <button className="btn btn-ghost btn-sm" onClick={()=>edit(r)}>Modifier</button>
+                    <button className="btn btn-ghost btn-sm" style={{color:'#dc2626'}} onClick={()=>remove(r)}>Supprimer</button>
+                  </td> : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+
+      {canEdit ? <Panel title={draft.code || draft.id ? 'Modifier un appareil' : 'Ajouter un appareil'} desc="Le bouton Enregistrer teste aussi l'ouverture du port (TCP) et affiche le resultat.">
+        <form onSubmit={save} className="form-grid">
+          <Field label="Type"><select className="input" value={tab} onChange={e=>switchTab(e.target.value)}><option value="compteur">Compteur</option><option value="pointeuse">Pointeuse</option></select></Field>
+          {tab === 'compteur'
+            ? <Field label="Code compteur" hint="Ex: CPBC1_001 (identifiant dans le fichier ERP)"><input className="input" value={draft.code} onChange={e=>set({...draft,code:e.target.value})} placeholder="CPBC1_..." required /></Field>
+            : <Field label="Numero machine" hint="MachineNo ZKTeco (optionnel)"><input className="input" value={draft.machineNo} onChange={e=>set({...draft,machineNo:e.target.value})} placeholder="Ex: 1" /></Field>}
+          <Field label="Nom / Boutique"><input className="input" value={draft.name} onChange={e=>set({...draft,name:e.target.value})} placeholder="Nom du magasin" required /></Field>
+          <Field label="Adresse IP"><input className="input" value={draft.ip} onChange={e=>set({...draft,ip:e.target.value})} placeholder="192.168.1.10" required /></Field>
+          <Field label="Port" hint="Compteur: 80 (ou port HTTP configure), Pointeuse: 4370"><input className="input" type="number" min="1" max="65535" value={draft.port} onChange={e=>set({...draft,port:Number(e.target.value)})} required /></Field>
+          <div className="field full toolbar">
+            <button className="btn btn-primary" disabled={busy}>{busy ? <Spinner /> : <Icon name="check" size={16} />} Enregistrer</button>
+            <button type="button" className="btn btn-secondary" onClick={reset}>Annuler</button>
+            {probe ? <span className={`pill ${probe.ok ? 'pill-ok' : 'pill-ko'}`}>Port {probe.ok ? 'OUVERT' : 'FERME'} ({probe.ms} ms)</span> : null}
+          </div>
+        </form>
+      </Panel> : null}
+    </div>
+  )
+}
+
 function Registry({ registry, onReload, canEdit, onNotice, onError }) {
   const [type, setType] = useState('pointeuse')
   const [q, setQ] = useState('')

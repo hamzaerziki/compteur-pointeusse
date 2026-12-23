@@ -87,8 +87,14 @@ function compteur_run(array $cfg, array $options = []): array {
 
         foreach ($ipAddresses as $ip) {
             $deviceKey = $boutiqueCode . '|' . $ip;
-            $fetchedData = datafetch($startStr, $endStr, $ip, $granularity);
-            $formattedData = $fetchedData !== false ? checkAndFormatData($boutiqueCode, $fetchedData) : false;
+            [$host, $port] = compteur_target_host((string)$ip, (int)($c['port'] ?? 80));
+            $probe = app_port_probe($host, $port, (int)($c['connect_timeout'] ?? 3));
+            $fetchedData = false;
+            $formattedData = false;
+            if ($probe['ok']) {
+                $fetchedData = datafetch($startStr, $endStr, $ip, $granularity);
+                $formattedData = $fetchedData !== false ? checkAndFormatData($boutiqueCode, $fetchedData) : false;
+            }
 
             $prev = $devicesState[$deviceKey] ?? ['status' => null, 'last_alert_at' => null, 'last_ok_at' => null, 'last_ko_at' => null];
             $isOk = ($formattedData !== false);
@@ -121,6 +127,8 @@ function compteur_run(array $cfg, array $options = []): array {
                     'last_found' => $formattedData['found'] ?? null,
                     'last_error' => null,
                     'ip' => $ip,
+                    'port' => $port,
+                    'ping_ms' => $probe['ms'] ?? null,
                     'boutiqueCode' => $boutiqueCode,
                     'boutiqueName' => $boutiqueName,
                 ]);
@@ -148,9 +156,11 @@ function compteur_run(array $cfg, array $options = []): array {
                     'last_ko_at' => $now,
                     'last_check_at' => $now,
                     'checked_at' => $now,
-                    'last_error' => 'Offline/erreur extraction',
+                    'last_error' => $probe['ok'] ? 'Offline/erreur extraction' : ('Port ' . $host . ':' . $port . ' injoignable (' . ($probe['error'] ?? 'timeout') . ')'),
                     'last_seen_name' => $boutiqueName,
                     'ip' => $ip,
+                    'port' => $port,
+                    'ping_ms' => $probe['ms'] ?? null,
                     'boutiqueCode' => $boutiqueCode,
                     'boutiqueName' => $boutiqueName,
                 ]);

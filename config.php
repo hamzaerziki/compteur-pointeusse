@@ -34,6 +34,8 @@ $defaults = [
         'variables_file' => __DIR__ . '/variables.php',
         'function_file' => __DIR__ . '/function.php',
         'custom_file' => __DIR__ . '/app/data/compteurs_custom.php',
+        'port' => 80,
+        'connect_timeout' => 3,
     ],
 
     'hourly_check' => [

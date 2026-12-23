@@ -23,6 +23,7 @@ $mutatingActions = [
     'auth_setup','auth_login','auth_logout','settings_save','test_mail','run',
     'compteur_health','pointeuse_health','network_check','backup_now','prune_now','alerts_ack',
     'users_save','users_delete','roles_save','roles_delete','registry_save','registry_delete',
+    'devices_manage_save','devices_manage_delete',
 ];
 if (in_array($action, $mutatingActions, true)) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_out(['ok'=>false, 'error'=>'Methode non autorisee.'], 405);
@@ -126,6 +127,7 @@ $permissionMap = [
     'users_list'=>'manage_users', 'users_save'=>'manage_users', 'users_delete'=>'manage_users',
     'roles_list'=>'manage_users', 'roles_save'=>'manage_roles', 'roles_delete'=>'manage_roles',
     'registry_list'=>'view', 'registry_save'=>'run', 'registry_delete'=>'run',
+    'devices_manage_list'=>'view', 'devices_manage_save'=>'run', 'devices_manage_delete'=>'run',
 ];
 $requirePermission = function(string $permission) use (&$currentUser, $needsSetup) {
     if ($needsSetup) json_out(['ok'=>false, 'error'=>'Initialisation administrateur requise.', 'needs_setup'=>true], 403);
@@ -749,6 +751,152 @@ try {
             db_registry_delete($type, $id);
             if ($found) write_json_file($path, $data);
             json_out(['ok'=>true]);
+            break;
+        }
+
+        case 'devices_manage_list': {
+            $c = $cfg['compteur'] ?? [];
+            require_once ($c['function_file'] ?? (__DIR__ . '/function.php'));
+            if (!isset($Compteurs) || !is_array($Compteurs)) {
+                require ($c['variables_file'] ?? (__DIR__ . '/../variables.php'));
+            }
+            $boutiques = merge_custom_compteurs($Compteurs ?? [], $cfg);
+            $defaultPort = (int)($c['port'] ?? 80);
+            $compteurs = [];
+            foreach ($boutiques as $code => $data) {
+                $ip = trim((string)(is_array($data['ip'] ?? null) ? implode(' / ', $data['ip']) : ($data['ip'] ?? '')));
+                [$host, $port] = compteur_target_host(explode(' / ', $ip)[0], $defaultPort);
+                $compteurs[] = [
+                    'code'=>(string)$code,
+                    'name'=>(string)($data['nom_boutique'] ?? $code),
+                    'ip'=>$host,
+                    'port'=>$port,
+                    'source'=>!empty($data['source']) ? $data['source'] : 'variables.php',
+                ];
+            }
+            usort($compteurs, fn($a, $b) => strcasecmp($a['name'] . $a['code'], $b['name'] . $b['code']));
+            $devPath = $cfg['pointeuse']['devices_file'];
+            $devs = db_devices('pointeuse');
+            if (empty($devs)) $devs = read_json_file($devPath, []);
+            $pointeuses = [];
+            foreach (dedupe_pointeuse_devices($devs) as $d) {
+                $pointeuses[] = [
+                    'id'=>(string)($d['id'] ?? ''),
+                    'name'=>(string)($d['name'] ?? ''),
+                    'ip'=>(string)($d['ip'] ?? ''),
+                    'port'=>(int)($d['port'] ?? 4370),
+                    'machineNo'=>(string)($d['machineNo'] ?? ''),
+                ];
+            }
+            json_out([
+                'ok'=>true,
+                'compteurs'=>$compteurs,
+                'pointeuses'=>$pointeuses,
+                'compteur_custom_file'=>$c['custom_file'] ?? (__DIR__ . '/app/data/compteurs_custom.php'),
+                'pointeuse_devices_file'=>$devPath,
+            ]);
+            break;
+        }
+
+        case 'devices_manage_save': {
+            $input = read_json_input();
+            $type = (string)($input['type'] ?? '');
+            if (!in_array($type, ['compteur','pointeuse'], true)) json_out(['ok'=>false,'error'=>'Type invalide.'], 400);
+            $name = trim((string)($input['name'] ?? ''));
+            $ip = trim((string)($input['ip'] ?? ''));
+            $port = (int)($input['port'] ?? ($type === 'compteur' ? 80 : 4370));
+            if ($name === '' || $ip === '') json_out(['ok'=>false,'error'=>'Nom et IP sont obligatoires.'], 400);
+            if ($port < 1 || $port > 65535) json_out(['ok'=>false,'error'=>'Port invalide (1-65535).'], 400);
+            [$host, $parsedPort] = compteur_target_host($ip, $port);
+            if (filter_var($host, FILTER_VALIDATE_IP) === false && filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) === false) {
+                json_out(['ok'=>false,'error'=>'Adresse IP / hote invalide.'], 400);
+            }
+            $probe = app_port_probe($host, $port, 3);
+            if ($type === 'compteur') {
+                $c = $cfg['compteur'] ?? [];
+                $customPath = $c['custom_file'] ?? (__DIR__ . '/app/data/compteurs_custom.php');
+                $custom = file_exists($customPath) ? (require $customPath) : [];
+                if (!is_array($custom)) $custom = [];
+                $code = strtoupper(trim((string)($input['code'] ?? '')));
+                if ($code === '') json_out(['ok'=>false,'error'=>'Code compteur requis.'], 400);
+                if (!preg_match('/^[A-Z0-9_-]{2,32}$/', $code)) json_out(['ok'=>false,'error'=>'Code compteur invalide.'], 400);
+                $custom[$code] = [
+                    'ip'=>$host . ':' . $port,
+                    'port'=>$port,
+                    'nom_boutique'=>$name,
+                    'source'=>'ui',
+                ];
+                $tmp = $customPath . '.tmp';
+                $export = "<?php\nreturn " . var_export($custom, true) . ";\n";
+                if (@file_put_contents($tmp, $export) === false || !@rename($tmp, $customPath)) {
+                    @unlink($tmp);
+                    json_out(['ok'=>false,'error'=>'Impossible d\'ecrire la configuration compteur.'], 500);
+                }
+                db_upsert_device([
+                    'id'=>'compteur-' . $code, 'type'=>'compteur', 'code'=>$code,
+                    'name'=>$name, 'ip'=>$host, 'port'=>$port, 'enabled'=>true,
+                    'payload'=>$custom[$code], 'source'=>'devices_manage',
+                ]);
+                $saved = ['type'=>$type, 'code'=>$code, 'name'=>$name, 'ip'=>$host, 'port'=>$port, 'source'=>'ui'];
+            } else {
+                $devPath = $cfg['pointeuse']['devices_file'];
+                $devs = read_json_file($devPath, []);
+                if (!is_array($devs)) $devs = [];
+                $id = trim((string)($input['id'] ?? ''));
+                $machineNo = trim((string)($input['machineNo'] ?? ''));
+                $dev = ['id'=>$id ?: ('dev_' . bin2hex(random_bytes(4))), 'name'=>$name, 'ip'=>$host, 'port'=>$port, 'machineNo'=>$machineNo];
+                $key = $dev['ip'] . ':' . $dev['port'] . '|' . $dev['machineNo'];
+                $found = false;
+                foreach ($devs as $i => $d) {
+                    $dk = ($d['id'] ?? '') === $id && $id !== ''
+                        || (($d['ip'] ?? '') . ':' . (int)($d['port'] ?? 4370) . '|' . ($d['machineNo'] ?? '')) === $key;
+                    if ($dk) { $devs[$i] = array_merge($d, $dev); $found = true; break; }
+                }
+                if (!$found) $devs[] = $dev;
+                if (!write_json_file($devPath, $devs)) json_out(['ok'=>false,'error'=>'Impossible d\'ecrire la configuration pointeuse.'], 500);
+                db_upsert_device([
+                    'id'=>'pointeuse-' . md5($key), 'type'=>'pointeuse', 'code'=>$machineNo,
+                    'name'=>$name, 'ip'=>$host, 'port'=>$port, 'machine_no'=>$machineNo, 'enabled'=>true,
+                    'payload'=>$dev, 'source'=>'devices_manage',
+                ]);
+                $saved = ['type'=>$type] + $dev;
+            }
+            json_out(['ok'=>true,'item'=>$saved,'probe'=>$probe,'message'=>'Appareil enregistre. Test port ' . $host . ':' . $port . ' : ' . ($probe['ok'] ? 'OUVERT (' . $probe['ms'] . ' ms)' : 'FERME')]);
+            break;
+        }
+
+        case 'devices_manage_delete': {
+            $input = read_json_input();
+            $type = (string)($input['type'] ?? '');
+            if (!in_array($type, ['compteur','pointeuse'], true)) json_out(['ok'=>false,'error'=>'Type invalide.'], 400);
+            if ($type === 'compteur') {
+                $code = strtoupper(trim((string)($input['code'] ?? '')));
+                if ($code === '') json_out(['ok'=>false,'error'=>'Code compteur requis.'], 400);
+                $c = $cfg['compteur'] ?? [];
+                $customPath = $c['custom_file'] ?? (__DIR__ . '/app/data/compteurs_custom.php');
+                $custom = file_exists($customPath) ? (require $customPath) : [];
+                if (!is_array($custom)) $custom = [];
+                $custom[$code] = ['disabled'=>true, 'source'=>'ui'];
+                if (!write_json_file($customPath, $custom)) json_out(['ok'=>false,'error'=>'Impossible d\'ecrire la configuration compteur.'], 500);
+                db_delete_device('compteur', 'compteur-' . $code);
+            } else {
+                $id = trim((string)($input['id'] ?? ''));
+                if ($id === '') json_out(['ok'=>false,'error'=>'Identifiant pointeuse requis.'], 400);
+                $devPath = $cfg['pointeuse']['devices_file'];
+                $devs = read_json_file($devPath, []);
+                if (!is_array($devs)) $devs = [];
+                $key = '';
+                foreach ($devs as $i => $d) {
+                    if (($d['id'] ?? '') !== $id) continue;
+                    $key = ($d['ip'] ?? '') . ':' . (int)($d['port'] ?? 4370) . '|' . ($d['machineNo'] ?? '');
+                    array_splice($devs, $i, 1);
+                    break;
+                }
+                if (!write_json_file($devPath, $devs)) json_out(['ok'=>false,'error'=>'Impossible d\'ecrire la configuration pointeuse.'], 500);
+                if ($key !== '') db_delete_device('pointeuse', 'pointeuse-' . md5($key));
+                db_delete_device('pointeuse', $id);
+            }
+            json_out(['ok'=>true,'message'=>'Appareil supprime.']);
             break;
         }
 
