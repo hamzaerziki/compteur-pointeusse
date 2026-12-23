@@ -1,0 +1,4 @@
+services:
+  monitor:
+    network_mode: host
+    ports: !reset []

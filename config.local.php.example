@@ -1,0 +1,32 @@
+﻿<?php
+// config.local.php.example - copy to config.local.php and fill values
+return [
+    'timezone' => 'Africa/Casablanca',
+    'smtp' => [
+        'host' => 'smtp.office365.com',
+        'port' => 587,
+        'encryption' => 'tls', // tls | ssl | none
+        'username' => 'monitoring@votre-domaine.com',
+        'password' => 'MOT_DE_PASSE_ICI',
+        'from_email' => 'monitoring@votre-domaine.com',
+        'from_name' => 'Monitoring Compteurs/Pointeuses',
+        'to' => [
+            'vous@votre-domaine.com',
+        ],
+        'timeout' => 20,
+    ],
+    'alerts' => [
+        'notify_recovery' => true,
+        'repeat_offline_minutes' => 180,
+    ],
+    'compteur' => [
+        'enabled' => true,
+        'days_back' => 7,
+    ],
+    'pointeuse' => [
+        'enabled' => true,
+        'connect_timeout' => 5,
+        'extract_on_check' => true,
+        'days_back' => 7,
+    ],
+];

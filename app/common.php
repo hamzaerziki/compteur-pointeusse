@@ -1,0 +1,88 @@
+<?php
+// app/common.php
+require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/Network.php';
+
+function app_morocco_auto_offset(string $at = 'now'): int {
+    $dt = new DateTimeImmutable($at, new DateTimeZone('UTC'));
+    $y = (int)$dt->format('Y');
+    $startBase = new DateTimeImmutable("{$y}-03-01 02:00:00", new DateTimeZone('UTC'));
+    $start = $startBase->modify('+' . ((7 - (int)$startBase->format('N')) % 7 + 21) . ' days');
+    $endBase = new DateTimeImmutable("{$y}-09-01 02:00:00", new DateTimeZone('UTC'));
+    $end = $endBase->modify('+' . ((7 - (int)$endBase->format('N')) % 7 + 14) . ' days');
+    return ($dt >= $start && $dt < $end) ? 1 : 0;
+}
+
+function app_morocco_auto_timezone(string $at = 'now'): string {
+    return app_morocco_auto_offset($at) === 1 ? 'Etc/GMT-1' : 'Etc/GMT+0';
+}
+
+function app_load_config(): array {
+    error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED);
+    $cfg = require __DIR__ . '/../config.php';
+    $tz = (string)($cfg['timezone'] ?? 'auto');
+    if ($tz === '' || strtolower($tz) === 'auto') {
+        $tz = app_morocco_auto_timezone();
+        $cfg['timezone'] = $tz;
+    }
+    date_default_timezone_set($tz);
+    $cfg['timezone_label'] = 'Maroc AUTO';
+    $cfg['timezone_offset'] = (new DateTime('now'))->format('P');
+    $GLOBALS['APP_DB_FILE'] = $cfg['database']['file'] ?? (__DIR__ . '/data/monitor.sqlite');
+    $GLOBALS['APP_CONFIG'] = $cfg;
+    db_init($cfg);
+    $saved = db_get_setting('config', []);
+    if (is_array($saved) && !empty($saved)) $cfg = db_array_merge($cfg, $saved);
+    return $cfg;
+}
+
+function ensure_dir(string $dir): void {
+    if (!is_dir($dir)) mkdir($dir, 0777, true);
+}
+
+function app_log(string $message, ?string $file = null): void {
+    $file = $file ?? (__DIR__ . '/logs/app.log');
+    ensure_dir(dirname($file));
+    $line = '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL;
+    if (@file_put_contents($file, $line, FILE_APPEND | LOCK_EX) === false) {
+        @error_log($line, 3, 'php://stderr');
+    }
+}
+
+function read_json_file(string $path, $default) {
+    if (!file_exists($path)) return $default;
+    $raw = file_get_contents($path);
+    if ($raw === false || trim($raw) === '') return $default;
+    // Strip UTF-8 BOM if present
+    if (strncmp($raw, "\xEF\xBB\xBF", 3) === 0) $raw = substr($raw, 3);
+    $data = json_decode($raw, true);
+    return $data === null ? $default : $data;
+}
+
+function merge_custom_compteurs(array $boutiques, array $cfg): array {
+    $customFile = $cfg['compteur']['custom_file'] ?? (__DIR__ . '/data/compteurs_custom.php');
+    if (!file_exists($customFile)) return $boutiques;
+    $custom = require $customFile;
+    if (!is_array($custom)) return $boutiques;
+    foreach ($custom as $code => $data) {
+        if (!array_key_exists($code, $boutiques)) $boutiques[$code] = $data;
+    }
+    return $boutiques;
+}
+
+function write_json_file(string $path, $data): void {
+    ensure_dir(dirname($path));
+    $tmp = $path . '.tmp';
+    file_put_contents($tmp, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    rename($tmp, $path);
+}
+
+function slugify(string $s): string {
+    $s = preg_replace('/[^A-Za-z0-9_\-]+/', '_', $s);
+    $s = trim($s, '_');
+    return $s !== '' ? $s : 'item';
+}
+
+function state_get(array &$state, string $key, $default = null) {
+    return $state[$key] ?? $default;
+}

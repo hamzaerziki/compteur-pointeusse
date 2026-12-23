@@ -1,0 +1,15 @@
+services:
+  monitor:
+    build: .
+    container_name: compteur-pointeuse-monitor
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./app/data:/app/app/data
+      - ./app/logs:/app/app/logs
+      - ./app/output:/app/app/output
+      - ./variables.php:/app/variables.php
+      - ./function.php:/app/function.php
+    environment:
+      - TZ=MST0MDT-1,M3.4.0/2,M9.3.0/2
+    restart: unless-stopped

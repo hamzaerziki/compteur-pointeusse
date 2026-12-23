@@ -1,0 +1,10 @@
+# .dockerignore
+.git
+frontend/node_modules
+frontend/dist
+app/output
+app/logs
+app/data/*_state.json
+config.local.php
+run_output.log
+*.log

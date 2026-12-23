@@ -1,0 +1,63 @@
+const BASE = import.meta.env.VITE_API_BASE || ''
+
+async function request(action, opts = {}) {
+  const url = `${BASE}/api.php?action=${encodeURIComponent(action)}${opts.query || ''}`
+  const res = await fetch(url, {
+    method: opts.method || 'GET',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  })
+  const text = await res.text()
+  let data
+  try { data = JSON.parse(text) } catch { data = { ok: false, error: 'Invalid JSON', raw: text } }
+  if (!res.ok || data.ok === false) {
+    const err = new Error(data.error || `HTTP ${res.status}`)
+    err.status = res.status
+    err.data = data
+    throw err
+  }
+  return data
+}
+
+export const api = {
+  authStatus: () => request('auth_status'),
+  login: (payload) => request('auth_login', { method: 'POST', body: payload }),
+  setup: (payload) => request('auth_setup', { method: 'POST', body: payload }),
+  logout: () => request('auth_logout', { method: 'POST', body: {} }),
+  me: () => request('auth_me'),
+  status: () => request('status'),
+  logs: (n=200) => request('logs', { query: `&n=${encodeURIComponent(n)}` }),
+  alerts: (n=100) => request('alerts', { query: `&n=${encodeURIComponent(n)}` }),
+  dbStats: () => request('db_stats'),
+  settingsGet: () => request('settings_get'),
+  settingsSave: (payload) => request('settings_save', { method: 'POST', body: payload }),
+  testMail: (payload) => request('test_mail', { method: 'POST', body: payload || {} }),
+  compteurHealth: () => request('compteur_health'),
+  pointeuseHealth: () => request('pointeuse_health'),
+  run: (target='all', options={}) => request('run', {
+    method: 'POST',
+    body: {
+      target,
+      start_date: options.startDate || '',
+      end_date: options.endDate || '',
+    },
+  }),
+  usersList: () => request('users_list'),
+  usersSave: (payload) => request('users_save', { method: 'POST', body: payload }),
+  usersDelete: (id) => request('users_delete', { method: 'POST', body: { id } }),
+  rolesList: () => request('roles_list'),
+  rolesSave: (payload) => request('roles_save', { method: 'POST', body: payload }),
+  rolesDelete: (id) => request('roles_delete', { method: 'POST', body: { id } }),
+  registryList: () => request('registry_list'),
+  registrySave: (payload) => request('registry_save', { method: 'POST', body: payload }),
+  registryDelete: (type, id) => request('registry_delete', { method: 'POST', body: { type, id } }),
+  networkCheck: () => request('network_check'),
+  backupNow: () => request('backup_now'),
+  backupList: () => request('backup_list'),
+  pruneNow: () => request('prune_now'),
+  ackAlert: (id) => request('alerts_ack', { method: 'POST', body: { id } }),
+  exportCsv: (kind) => `${BASE}/api.php?action=export_csv&kind=${encodeURIComponent(kind)}`,
+  outputList: () => request('output_list'),
+  outputFileUrl: (folder, file, preview = false) => `${BASE}/api.php?action=output_file&folder=${encodeURIComponent(folder)}&file=${encodeURIComponent(file)}${preview ? '&preview=1' : ''}`,
+}

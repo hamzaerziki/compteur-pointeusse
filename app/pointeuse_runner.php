@@ -1,0 +1,376 @@
+<?php
+// app/pointeuse_runner.php
+require_once __DIR__ . '/common.php';
+require_once __DIR__ . '/Mailer.php';
+require_once __DIR__ . '/ZKTecoClient.php';
+
+function pointeuse_check_port(string $ip, int $port, int $timeout): array {
+    $start = microtime(true);
+    $errno = 0; $errstr = '';
+    $fp = @fsockopen($ip, $port, $errno, $errstr, $timeout);
+    $ms = (int)round((microtime(true) - $start) * 1000);
+    if ($fp) { fclose($fp); return ['ok'=>true,'ms'=>$ms]; }
+    return ['ok'=>false,'ms'=>$ms,'error'=>"$errstr ($errno)"];
+}
+
+function pointeuse_health_run(array $cfg): array {
+    $p = $cfg['pointeuse'] ?? [];
+    $h = $cfg['hourly_pointeuse_check'] ?? [];
+    $log = $cfg['log_file'] ?? (__DIR__ . '/logs/app.log');
+    if (empty($h['enabled'])) { app_log('[POINTEUSE-HEALTH] disabled', $log); return ['ok'=>true,'skipped'=>true]; }
+    if (empty($p['enabled'])) { app_log('[POINTEUSE-HEALTH] pointeuse disabled', $log); return ['ok'=>true,'skipped'=>true]; }
+
+    $devices = read_json_file($p['devices_file'], []);
+    if (empty($devices)) {
+        app_log('[POINTEUSE-HEALTH] no devices configured in ' . ($p['devices_file'] ?? ''), $log);
+        return ['ok'=>false,'error'=>'No devices configured','devices'=>[]];
+    }
+
+    $unique = [];
+    foreach ($devices as $dev) {
+        $key = trim((string)($dev['ip'] ?? '')) . ':' . (int)($dev['port'] ?? 4370) . '|' . trim((string)($dev['machineNo'] ?? ''));
+        if (!isset($unique[$key])) $unique[$key] = $dev;
+    }
+    $devices = array_values($unique);
+
+    $stateFile = $h['state_file'] ?? (__DIR__ . '/data/pointeuse_health_state.json');
+    $state = read_json_file($stateFile, ['devices'=>[], 'runs'=>[]]);
+    $devicesState = &$state['devices'];
+    $now = date('Y-m-d H:i:s');
+    $repeatMinutes = (int)($cfg['alerts']['repeat_offline_minutes'] ?? 180);
+    $notifyRecovery = !empty($cfg['alerts']['notify_recovery']);
+    $sendAlerts = !empty($h['send_alerts']);
+    $sendSummary = !empty($h['send_hourly_summary']);
+    $suppressNetworkAlerts = !array_key_exists('suppress_when_network_down', $cfg['alerts'] ?? [])
+        || !empty($cfg['alerts']['suppress_when_network_down']);
+    $timeout = (int)($p['connect_timeout'] ?? 5);
+
+    $okList = [];
+    $koList = [];
+    $alerts = [];
+    $recoveries = [];
+    $suppressed = 0;
+    $mailResults = [];
+
+    foreach ($devices as $dev) {
+        $id = (string)($dev['id'] ?? $dev['machineNo'] ?? $dev['name'] ?? uniqid('dev_'));
+        $name = $dev['name'] ?? $id;
+        $ip = trim((string)($dev['ip'] ?? ''));
+        $port = (int)($dev['port'] ?? 4370);
+        $machineNo = (string)($dev['machineNo'] ?? '');
+        $key = $ip . ':' . $port . '|' . $machineNo;
+        $prev = $devicesState[$key] ?? ['status'=>null,'last_alert_at'=>null];
+        $item = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port,'machineNo'=>$machineNo];
+
+        if ($ip === '') {
+            $item['error'] = 'missing IP';
+            $koList[] = $item;
+        } else {
+            $check = pointeuse_check_port($ip, $port, $timeout);
+            $item['ping_ms'] = $check['ms'] ?? null;
+            if (!empty($check['ok'])) {
+                $item['error'] = null;
+                $okList[] = $item;
+                if (($prev['status'] ?? null) === 'ko' && $notifyRecovery) $recoveries[] = $item;
+                $devicesState[$key] = array_merge($prev, [
+                    'status'=>'ok','name'=>$name,'checked_at'=>$now,'last_check_at'=>$now,
+                    'last_ok_at'=>$now,'last_error'=>null,'ping_ms'=>$check['ms'] ?? null,
+                ]);
+                app_log("[POINTEUSE-HEALTH][OK] $name ($ip:$port) ms={$check['ms']}", $log);
+                continue;
+            }
+            $item['error'] = $check['error'] ?? 'unreachable';
+            $koList[] = $item;
+        }
+
+        $shouldAlert = ($prev['status'] ?? null) !== 'ko';
+        if (!$shouldAlert) {
+            $lastAlert = !empty($prev['last_alert_at']) ? strtotime($prev['last_alert_at']) : 0;
+            $shouldAlert = $lastAlert === 0 || (time() - $lastAlert) >= $repeatMinutes * 60;
+        }
+        $devicesState[$key] = array_merge($prev, [
+            'status'=>'ko','name'=>$name,'checked_at'=>$now,'last_check_at'=>$now,
+            'last_ko_at'=>$now,'last_error'=>$item['error'],
+        ]);
+        if ($shouldAlert && $suppressNetworkAlerts && network_path_is_down(network_path_for_ip($ip))) {
+            $shouldAlert = false;
+            $suppressed++;
+        }
+        if ($shouldAlert) {
+            $alerts[] = $item;
+            $devicesState[$key]['last_alert_at'] = $now;
+        }
+        app_log("[POINTEUSE-HEALTH][KO] $name ($ip:$port) err={$item['error']}" . ($shouldAlert ? '' : ' [alert suppressed]'), $log);
+    }
+
+    $summary = [
+        'run_at'=>$now,
+        'ok_count'=>count($okList),
+        'ko_count'=>count($koList),
+        'total'=>count($okList) + count($koList),
+        'ok'=>$okList,
+        'ko'=>$koList,
+        'alerts_sent'=>$alerts,
+        'recoveries_sent'=>$recoveries,
+        'alerts_suppressed'=>$suppressed,
+    ];
+    $state['last_run_at'] = $now;
+    $state['last_summary'] = $summary;
+    $runs = $state['runs'] ?? [];
+    array_unshift($runs, ['run_at'=>$now,'ok'=>count($okList),'ko'=>count($koList),'total'=>$summary['total']]);
+    $state['runs'] = array_slice($runs, 0, 168);
+    write_json_file($stateFile, $state);
+
+    $mailer = new Mailer($cfg['smtp'] ?? []);
+    if ($sendAlerts && !empty($alerts)) {
+        $subject = '[POINTEUSE-HORAIRE] Hors ligne - ' . count($alerts) . ' device(s)';
+        $body = "Verification horaire des pointeuses.\n\nDate: $now\n\nHors ligne:\n";
+        foreach ($alerts as $a) $body .= "- {$a['name']} | {$a['ip']}:{$a['port']} | {$a['error']}\n";
+        $mailResults['offline'] = $mailer->send($subject, $body);
+        app_log('[POINTEUSE-HEALTH] Alert mail: ' . json_encode($mailResults['offline']), $log);
+    }
+    if ($sendAlerts && !empty($recoveries)) {
+        $subject = '[POINTEUSE-HORAIRE] Retour en ligne - ' . count($recoveries) . ' device(s)';
+        $body = "Verification horaire des pointeuses.\n\nDate: $now\n\nDe nouveau en ligne:\n";
+        foreach ($recoveries as $r) $body .= "- {$r['name']} | {$r['ip']}:{$r['port']}\n";
+        $mailResults['recovery'] = $mailer->send($subject, $body);
+        app_log('[POINTEUSE-HEALTH] Recovery mail: ' . json_encode($mailResults['recovery']), $log);
+    }
+    if ($sendSummary) {
+        $subject = '[POINTEUSE-HORAIRE] Etat horaire - ' . count($okList) . ' OK / ' . count($koList) . ' KO';
+        $body = "Verification horaire des pointeuses.\n\nDate: $now\nOK: " . count($okList) . "\nKO: " . count($koList) . "\n\n";
+        foreach ($okList as $o) $body .= "- OK | {$o['name']} | {$o['ip']}:{$o['port']}\n";
+        foreach ($koList as $k) $body .= "- KO | {$k['name']} | {$k['ip']}:{$k['port']} | {$k['error']}\n";
+        $mailResults['summary'] = $mailer->send($subject, $body);
+        app_log('[POINTEUSE-HEALTH] Summary mail: ' . json_encode($mailResults['summary']), $log);
+    }
+
+    $summary['mail_results'] = $mailResults;
+    $state['last_summary'] = $summary;
+    write_json_file($stateFile, $state);
+    db_record_run('pointeuse_health', $summary, $cfg);
+    db_record_states('pointeuse', $devicesState);
+    db_record_mail_results('pointeuse_health', $alerts, $recoveries, $mailResults, $cfg);
+    return $summary;
+}
+
+function pointeuse_run(array $cfg): array {
+    $p = $cfg['pointeuse'];
+    $log = $cfg['log_file'] ?? (__DIR__ . '/logs/app.log');
+    if (empty($p['enabled'])) { app_log('[POINTEUSE] disabled', $log); return ['ok'=>true,'skipped'=>true]; }
+
+    $devices = read_json_file($p['devices_file'], []);
+    if (empty($devices)) {
+        app_log('[POINTEUSE] no devices configured in ' . $p['devices_file'], $log);
+        return ['ok'=>false,'error'=>'No devices configured','devices'=>[]];
+    }
+
+    $state = read_json_file($p['state_file'], ['devices' => [], 'runs' => []]);
+    $devicesState = &$state['devices'];
+    $now = date('Y-m-d H:i:s');
+    $repeatMinutes = (int)($cfg['alerts']['repeat_offline_minutes'] ?? 180);
+    $notifyRecovery = !empty($cfg['alerts']['notify_recovery']);
+    $timeout = (int)($p['connect_timeout'] ?? 5);
+    $daysBack = max(1, (int)($p['days_back'] ?? 7));
+    $cutoff = (new DateTime('today'))->modify('-'.$daysBack.' days')->format('Y-m-d 00:00:00');
+
+    $alerts = [];
+    $recoveries = [];
+    $results = [];
+    $okCount = 0; $koCount = 0;
+
+    foreach ($devices as $dev) {
+        $id = (string)($dev['id'] ?? $dev['machineNo'] ?? $dev['name'] ?? uniqid('dev_'));
+        $name = $dev['name'] ?? $id;
+        $ip = $dev['ip'] ?? '';
+        $port = (int)($dev['port'] ?? 4370);
+        $machineNo = $dev['machineNo'] ?? '';
+        $key = $ip . ':' . $port . '|' . $machineNo;
+
+        if ($ip === '') {
+            $results[] = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port,'status'=>'ko','error'=>'missing IP'];
+            $koCount++; continue;
+        }
+
+        $check = pointeuse_check_port($ip, $port, $timeout);
+        $prev = $devicesState[$key] ?? ['status'=>null,'last_alert_at'=>null];
+        $entry = [
+            'id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port,'machineNo'=>$machineNo,
+            'checked_at'=>$now,'ping_ms'=>$check['ms'] ?? null,
+        ];
+
+        if ($check['ok']) {
+            $okCount++;
+            $entry['status'] = 'ok';
+            $entry['error'] = null;
+            // attempt extraction
+            $extract = ['ok'=>false,'skipped'=>true];
+            if (!empty($p['extract_on_check'])) {
+                $extract = pointeuse_extract_device($ip, $port, $timeout, $cutoff, $p['output_dir'], $id, $name, $log);
+            }
+            $entry['extract'] = $extract;
+
+            if ($prev['status'] === 'ko' && $notifyRecovery) {
+                $recoveries[] = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port];
+            }
+            $devicesState[$key] = array_merge($prev, [
+                'status'=>'ok','last_ok_at'=>$now,'last_check_at'=>$now,'checked_at'=>$now,'last_seen_name'=>$name,
+                'last_error'=>null,'last_extract'=>$extract['summary'] ?? null,'name'=>$name,'ip'=>$ip,'port'=>$port,'machineNo'=>$machineNo,
+            ]);
+            app_log("[POINTEUSE][OK] $name ($ip:$port) ms={$check['ms']}", $log);
+        } else {
+            $koCount++;
+            $entry['status'] = 'ko';
+            $entry['error'] = $check['error'] ?? 'unreachable';
+            $shouldAlert = false;
+            if ($prev['status'] !== 'ko') $shouldAlert = true;
+            else {
+                $lastAlert = $prev['last_alert_at'] ? strtotime($prev['last_alert_at']) : 0;
+                if ($lastAlert === 0 || (time() - $lastAlert) >= $repeatMinutes * 60) $shouldAlert = true;
+            }
+            $devicesState[$key] = array_merge($prev, [
+                'status'=>'ko','last_ko_at'=>$now,'last_check_at'=>$now,'checked_at'=>$now,'last_seen_name'=>$name,'last_error'=>$entry['error'],'name'=>$name,'ip'=>$ip,'port'=>$port,'machineNo'=>$machineNo,
+            ]);
+            $suppressNetworkAlerts = !array_key_exists('suppress_when_network_down', $cfg['alerts'] ?? [])
+                || !empty($cfg['alerts']['suppress_when_network_down']);
+            if ($shouldAlert && $suppressNetworkAlerts && network_path_is_down(network_path_for_ip($ip))) {
+                $shouldAlert = false;
+            }
+            if ($shouldAlert) {
+                $alerts[] = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port,'error'=>$entry['error']];
+                $devicesState[$key]['last_alert_at'] = $now;
+            }
+            app_log("[POINTEUSE][KO] $name ($ip:$port) err={$entry['error']}" . ($shouldAlert ? '' : ' [alert suppressed]'), $log);
+        }
+        $results[] = $entry;
+    }
+
+    // save run summary
+    $run = [
+        'run_at'=>$now,'ok_count'=>$okCount,'ko_count'=>$koCount,'total'=>count($devices),
+        'results'=>$results,
+    ];
+    $ts = date('Ymd_His');
+    $outDir = rtrim($p['output_dir'], '/\\') . '/' . $ts;
+    ensure_dir($outDir);
+    write_json_file($outDir . '/summary.json', $run);
+
+    $state['last_run_at'] = $now;
+    $state['last_summary'] = ['run_at'=>$now,'ok_count'=>$okCount,'ko_count'=>$koCount,'total'=>count($devices),'output'=>$outDir];
+    $runs = $state['runs'] ?? [];
+    array_unshift($runs, $state['last_summary']);
+    $state['runs'] = array_slice($runs, 0, 50);
+    write_json_file($p['state_file'], $state);
+
+    // Alerts
+    $mailer = new Mailer($cfg['smtp'] ?? []);
+    $mailResults = [];
+    if (!empty($alerts)) {
+        $subject = "[ALERTE] Pointeuse(s) hors ligne - " . count($alerts) . " device(s)";
+        $body = "Des pointeuses sont hors ligne / injoignables.\n\nDate: $now\n\n";
+        foreach ($alerts as $a) {
+            $body .= "- {$a['name']} | {$a['ip']}:{$a['port']} | {$a['error']}\n";
+        }
+        $body .= "\nSortie: $outDir\n";
+        $mailResults['offline'] = $mailer->send($subject, $body);
+        app_log('[POINTEUSE] Alert mail offline: ' . json_encode($mailResults['offline']), $log);
+    }
+    if (!empty($recoveries)) {
+        $subject = "[RETOUR] Pointeuse(s) de nouveau en ligne - " . count($recoveries) . " device(s)";
+        $body = "Les pointeuses suivantes sont de nouveau joignables:\n\nDate: $now\n\n";
+        foreach ($recoveries as $r) {
+            $body .= "- {$r['name']} | {$r['ip']}:{$r['port']}\n";
+        }
+        $mailResults['recovery'] = $mailer->send($subject, $body);
+        app_log('[POINTEUSE] Recovery mail: ' . json_encode($mailResults['recovery']), $log);
+    }
+
+    $run['alerts_sent'] = $alerts;
+    $run['recoveries_sent'] = $recoveries;
+    $run['mail_results'] = $mailResults;
+    $run['output_dir'] = $outDir;
+
+    $stableDir = rtrim($p['output_dir'], '/\\') . '/latest';
+    $dailyDir = rtrim($p['output_dir'], '/\\') . '/daily/' . date('Y-m-d');
+    ensure_dir($stableDir);
+    ensure_dir($dailyDir);
+    ensure_dir($stableDir . '/attendance');
+    ensure_dir($dailyDir . '/attendance');
+    $attendanceSrc = rtrim($p['output_dir'], '/\\') . '/attendance';
+    foreach (glob($attendanceSrc . '/*.csv') ?: [] as $csvFile) {
+        $csvName = basename($csvFile);
+        @copy($csvFile, $stableDir . '/attendance/' . $csvName);
+        @copy($csvFile, $dailyDir . '/attendance/' . $csvName);
+    }
+    $run['stable_dir'] = $stableDir;
+    $run['daily_dir'] = $dailyDir;
+    $run['stable_files'] = [
+        'summary.json' => $stableDir . '/summary.json',
+        'attendance' => $stableDir . '/attendance',
+    ];
+    foreach ([$outDir, $stableDir, $dailyDir] as $summaryDir) {
+        write_json_file($summaryDir . '/summary.json', $run);
+    }
+    $state['last_summary']['stable_dir'] = $stableDir;
+    $state['last_summary']['daily_dir'] = $dailyDir;
+    write_json_file($p['state_file'], $state);
+    $csvPaths = [];
+    foreach ($results as $result) {
+        if (!empty($result['extract']['file']) && is_string($result['extract']['file'])) $csvPaths[] = $result['extract']['file'];
+    }
+    $runId = db_record_run('pointeuse', $run, $cfg);
+    db_record_attendance_rows($runId, $csvPaths);
+    db_record_states('pointeuse', $devicesState);
+    db_record_mail_results('pointeuse', $alerts, $recoveries, $mailResults, $cfg);
+    return $run;
+}
+
+function pointeuse_extract_device(string $ip, int $port, int $timeout, string $cutoff, string $outputDir, string $id, string $name, string $log): array {
+    $client = new ZKTecoClient($ip, $port, $timeout);
+    if (!$client->connect()) {
+        $err = $client->lastError ?: 'connect failed';
+        app_log("[POINTEUSE][EXTRACT][KO] $name ($ip:$port) $err", $log);
+        return ['ok'=>false,'error'=>$err,'summary'=>['error'=>$err]];
+    }
+    try {
+        $res = $client->getAttendance();
+        $client->enableDevice();
+        $client->disconnect();
+    } catch (Throwable $e) {
+        try { $client->disconnect(); } catch (Throwable $e2) {}
+        app_log("[POINTEUSE][EXTRACT][KO] $name ($ip:$port) " . $e->getMessage(), $log);
+        return ['ok'=>false,'error'=>$e->getMessage(),'summary'=>['error'=>$e->getMessage()]];
+    }
+    if (empty($res['ok'])) {
+        return ['ok'=>false,'error'=>$res['error'] ?? 'unknown','summary'=>['error'=>$res['error'] ?? 'unknown']];
+    }
+    $logs = $res['logs'] ?? [];
+    // filter last N days
+    $filtered = [];
+    foreach ($logs as $row) {
+        $ts = $row['timestamp'] ?? '';
+        if ($ts >= $cutoff) $filtered[] = $row;
+    }
+    // sort by timestamp
+    usort($filtered, function($a,$b){ return strcmp($a['timestamp'] ?? '', $b['timestamp'] ?? ''); });
+
+    $dir = rtrim($outputDir, '/\\') . '/attendance';
+    ensure_dir($dir);
+    $safe = slugify($name . '_' . $ip);
+    $csv = $dir . '/' . $safe . '.csv';
+    $fp = fopen($csv, 'w');
+    fputcsv($fp, ['device_id','device_name','ip','port','user_id','timestamp','status','punch']);
+    foreach ($filtered as $row) {
+        fputcsv($fp, [$id,$name,$ip,$port,$row['user_id'] ?? '',$row['timestamp'] ?? '',$row['status'] ?? '',$row['punch'] ?? '']);
+    }
+    fclose($fp);
+    $summary = ['ok'=>true,'total'=>count($logs),'filtered'=>count($filtered),'csv'=>$csv,'raw_size'=>$res['raw_size'] ?? null];
+    app_log("[POINTEUSE][EXTRACT][OK] $name ($ip:$port) total=" . count($logs) . " filtered=" . count($filtered), $log);
+    return ['ok'=>true,'summary'=>$summary,'file'=>$csv];
+}
+
+if (php_sapi_name() === 'cli' && realpath($_SERVER['argv'][0] ?? '') === realpath(__FILE__)) {
+    $cfg = app_load_config();
+    $res = pointeuse_run($cfg);
+    echo json_encode($res, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . PHP_EOL;
+}

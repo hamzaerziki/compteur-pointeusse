@@ -1,0 +1,13 @@
+# .gitignore
+/app/output/
+/app/logs/
+/app/data/*
+!/app/data/.gitkeep
+/app/data/config.local.php
+/app/data/network_check.json
+/app/data/cron_heartbeat.json
+/app/data/backups/
+/config.local.php
+/run_output.log
+/frontend/node_modules/
+/frontend/dist/
