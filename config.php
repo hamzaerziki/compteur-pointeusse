@@ -56,6 +56,7 @@ $defaults = [
     'pointeuse' => [
         'enabled' => true,
         'devices_file' => __DIR__ . '/app/data/pointeuses.json',
+        'default_devices_file' => __DIR__ . '/app/defaults/pointeuses.default.json',
         'output_dir' => __DIR__ . '/app/output/pointeuse',
         'state_file' => __DIR__ . '/app/data/pointeuse_state.json',
         'connect_timeout' => 5, // seconds for port check

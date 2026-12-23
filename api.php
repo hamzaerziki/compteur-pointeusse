@@ -207,6 +207,7 @@ try {
             ];
             $pointeuseDevices = db_devices('pointeuse');
             if (empty($pointeuseDevices)) $pointeuseDevices = read_json_file($cfg['pointeuse']['devices_file'], []);
+            if (empty($pointeuseDevices) && !empty($cfg['pointeuse']['default_devices_file'])) $pointeuseDevices = read_json_file($cfg['pointeuse']['default_devices_file'], []);
             // also load compteur definitions for context
             $compteurs = [];
             $vars = $cfg['compteur']['variables_file'] ?? (__DIR__ . '/variables.php');
@@ -543,6 +544,7 @@ try {
         case 'pointeuse_devices': {
             $devices = db_devices('pointeuse');
             if (empty($devices)) $devices = read_json_file($cfg['pointeuse']['devices_file'], []);
+            if (empty($devices) && !empty($cfg['pointeuse']['default_devices_file'])) $devices = read_json_file($cfg['pointeuse']['default_devices_file'], []);
             json_out(['ok'=>true,'devices'=>dedupe_pointeuse_devices($devices)]);
             break;
         }
@@ -638,6 +640,7 @@ try {
             if (!isset($data['compteurs']) || !is_array($data['compteurs'])) $data['compteurs'] = [];
             $compteurs = db_devices('pointeuse');
             if (empty($compteurs)) $compteurs = read_json_file($cfg['pointeuse']['devices_file'], []);
+            if (empty($compteurs) && !empty($cfg['pointeuse']['default_devices_file'])) $compteurs = read_json_file($cfg['pointeuse']['default_devices_file'], []);
             json_out(['ok'=>true,'registry'=>$data,'configured_pointeuses'=>dedupe_pointeuse_devices($compteurs),'source'=>'sqlite']);
             break;
         }
@@ -778,6 +781,7 @@ try {
             $devPath = $cfg['pointeuse']['devices_file'];
             $devs = db_devices('pointeuse');
             if (empty($devs)) $devs = read_json_file($devPath, []);
+            if (empty($devs) && !empty($cfg['pointeuse']['default_devices_file'])) $devs = read_json_file($cfg['pointeuse']['default_devices_file'], []);
             $pointeuses = [];
             foreach (dedupe_pointeuse_devices($devs) as $d) {
                 $pointeuses[] = [

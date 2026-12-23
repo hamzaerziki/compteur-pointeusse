@@ -1,0 +1,275 @@
+[
+  {
+    "id": "p_1_101",
+    "name": "DEPOT",
+    "ip": "200.200.200.201",
+    "port": 4370,
+    "machineNo": "101"
+  },
+  {
+    "id": "p_2_104",
+    "name": "STEPIN MARJANE EL JA",
+    "ip": "192.168.27.201",
+    "port": 4370,
+    "machineNo": "104"
+  },
+  {
+    "id": "p_3_105",
+    "name": "GANT MOROCCO MALL",
+    "ip": "192.168.16.201",
+    "port": 4370,
+    "machineNo": "105"
+  },
+  {
+    "id": "p_4_106",
+    "name": "STEPIN MOROCCO MALL",
+    "ip": "192.168.29.201",
+    "port": 4370,
+    "machineNo": "106"
+  },
+  {
+    "id": "p_5_107",
+    "name": "LONGCHAMP MOROCCO...",
+    "ip": "192.168.38.201",
+    "port": 4370,
+    "machineNo": "107"
+  },
+  {
+    "id": "p_6_109",
+    "name": "HUGO BLUE M AVENUE",
+    "ip": "102.50.250.105",
+    "port": 4370,
+    "machineNo": "109"
+  },
+  {
+    "id": "p_7_111",
+    "name": "ANCIEN SIEGE",
+    "ip": "192.168.100.201",
+    "port": 4370,
+    "machineNo": "111"
+  },
+  {
+    "id": "p_8_109",
+    "name": "NV SIEGE",
+    "ip": "100.100.100.201",
+    "port": 4370,
+    "machineNo": "109"
+  },
+  {
+    "id": "p_9_110",
+    "name": "GANT Arribat Center",
+    "ip": "192.168.36.201",
+    "port": 4370,
+    "machineNo": "110"
+  },
+  {
+    "id": "p_10_111",
+    "name": "STEPIN Arribat Cente",
+    "ip": "192.168.34.200",
+    "port": 4370,
+    "machineNo": "111"
+  },
+  {
+    "id": "p_11_112",
+    "name": "LACOSTE ARRIBAT CENT",
+    "ip": "192.168.36.201",
+    "port": 4370,
+    "machineNo": "112"
+  },
+  {
+    "id": "p_12_113",
+    "name": "HUGO RED MOROCCO ...",
+    "ip": "192.168.3.201",
+    "port": 4370,
+    "machineNo": "113"
+  },
+  {
+    "id": "p_13_114",
+    "name": "STEPIN Marjane Kenit",
+    "ip": "192.168.40.201",
+    "port": 4370,
+    "machineNo": "114"
+  },
+  {
+    "id": "p_14_115",
+    "name": "LACOSTE M Avenue",
+    "ip": "192.168.44.201",
+    "port": 4370,
+    "machineNo": "115"
+  },
+  {
+    "id": "p_15_116",
+    "name": "STEPIN Al mazar",
+    "ip": "192.168.23.200",
+    "port": 4370,
+    "machineNo": "116"
+  },
+  {
+    "id": "p_16_117",
+    "name": "LACOSTE Marjane Marr",
+    "ip": "192.168.6.201",
+    "port": 4370,
+    "machineNo": "117"
+  },
+  {
+    "id": "p_17_119",
+    "name": "G MASSIRA CASA",
+    "ip": "102.50.244.135",
+    "port": 4370,
+    "machineNo": "119"
+  },
+  {
+    "id": "p_18_118",
+    "name": "STEPIN MARJANE TACHE",
+    "ip": "105.159.255.246",
+    "port": 4370,
+    "machineNo": "118"
+  },
+  {
+    "id": "p_20_122",
+    "name": "LACOSTE MASSIRA",
+    "ip": "192.168.5.201",
+    "port": 4370,
+    "machineNo": "122"
+  },
+  {
+    "id": "p_21_123",
+    "name": "STEPIN Borj Fes",
+    "ip": "192.168.25.201",
+    "port": 4370,
+    "machineNo": "123"
+  },
+  {
+    "id": "p_22_124",
+    "name": "LACOSTE BORJ FES",
+    "ip": "192.168.13.201",
+    "port": 4370,
+    "machineNo": "124"
+  },
+  {
+    "id": "p_23_125",
+    "name": "STEPIN SOCCO ALTO",
+    "ip": "102.50.255.191",
+    "port": 4370,
+    "machineNo": "125"
+  },
+  {
+    "id": "p_24_127",
+    "name": "LACOSTE CARRE EDEN",
+    "ip": "81.192.197.117",
+    "port": 4370,
+    "machineNo": "127"
+  },
+  {
+    "id": "p_25_129",
+    "name": "GANT M AVENU",
+    "ip": "102.50.249.236",
+    "port": 4370,
+    "machineNo": "129"
+  },
+  {
+    "id": "p_26_130",
+    "name": "STEPIN ELJADIDA",
+    "ip": "81.192.173.38",
+    "port": 4370,
+    "machineNo": "130"
+  },
+  {
+    "id": "p_27_131",
+    "name": "GANT Tanger City Mal",
+    "ip": "41.140.245.164",
+    "port": 4370,
+    "machineNo": "131"
+  },
+  {
+    "id": "p_28_133",
+    "name": "STEPIN SOCCO ALTO",
+    "ip": "102.50.255.191",
+    "port": 4370,
+    "machineNo": "133"
+  },
+  {
+    "id": "p_29_134",
+    "name": "LONGCHAMP M/ AVENUE",
+    "ip": "41.250.168.102",
+    "port": 4370,
+    "machineNo": "134"
+  },
+  {
+    "id": "p_30_135",
+    "name": "GANT AERIA MALL",
+    "ip": "192.168.47.201",
+    "port": 4370,
+    "machineNo": "135"
+  },
+  {
+    "id": "p_31_135",
+    "name": "GANT SOCCO ALTO",
+    "ip": "102.50.249.229",
+    "port": 4370,
+    "machineNo": "135"
+  },
+  {
+    "id": "p_32_136",
+    "name": "LACOSTE MEGA MALL",
+    "ip": "192.168.10.201",
+    "port": 4370,
+    "machineNo": "136"
+  },
+  {
+    "id": "p_33_136",
+    "name": "TETOUAN",
+    "ip": "41.143.252.67",
+    "port": 4370,
+    "machineNo": "136"
+  },
+  {
+    "id": "p_34_1",
+    "name": "LACOSTE MMALL",
+    "ip": "192.168.11.114",
+    "port": 4370,
+    "machineNo": "1"
+  },
+  {
+    "id": "p_35_137",
+    "name": "M AVENU",
+    "ip": "192.168.1.201",
+    "port": 4370,
+    "machineNo": "137"
+  },
+  {
+    "id": "p_36_137",
+    "name": "LACOSTE ARRIBAT CENT",
+    "ip": "192.168.36.200",
+    "port": 4370,
+    "machineNo": "137"
+  },
+  {
+    "id": "p_37_137",
+    "name": "GANT CARRE EDEN",
+    "ip": "81.192.197.115",
+    "port": 4370,
+    "machineNo": "137"
+  },
+  {
+    "id": "p_38_138",
+    "name": "STEPIN CARRE EDEN",
+    "ip": "81.192.197.116",
+    "port": 4370,
+    "machineNo": "138"
+  },
+  {
+    "id": "p_39_139",
+    "name": "BOSS M AVENUE",
+    "ip": "192.168.1.201",
+    "port": 4370,
+    "machineNo": "139"
+  },
+  {
+    "id": "p_40_140",
+    "name": "GANT BORJ FES",
+    "ip": "41.142.246.9",
+    "port": 4370,
+    "machineNo": "140"
+  }
+]

@@ -16,6 +16,13 @@ function pointeuse_health_run(array $cfg): array {
     if (empty($p['enabled'])) { app_log('[POINTEUSE-HEALTH] pointeuse disabled', $log); return ['ok'=>true,'skipped'=>true]; }
 
     $devices = read_json_file($p['devices_file'], []);
+    if (empty($devices) && !empty($p['default_devices_file'])) {
+        $devices = read_json_file($p['default_devices_file'], []);
+        if (!empty($devices)) {
+            @write_json_file($p['devices_file'], $devices);
+            app_log('[POINTEUSE-HEALTH] loaded default devices from ' . $p['default_devices_file'], $log);
+        }
+    }
     if (empty($devices)) {
         app_log('[POINTEUSE-HEALTH] no devices configured in ' . ($p['devices_file'] ?? ''), $log);
         return ['ok'=>false,'error'=>'No devices configured','devices'=>[]];
@@ -150,11 +157,15 @@ function pointeuse_health_run(array $cfg): array {
 }
 
 function pointeuse_run(array $cfg): array {
-    $p = $cfg['pointeuse'];
+    $p = $cfg['pointeuse'] ?? [];
     $log = $cfg['log_file'] ?? (__DIR__ . '/logs/app.log');
     if (empty($p['enabled'])) { app_log('[POINTEUSE] disabled', $log); return ['ok'=>true,'skipped'=>true]; }
 
     $devices = read_json_file($p['devices_file'], []);
+    if (empty($devices) && !empty($p['default_devices_file'])) {
+        $devices = read_json_file($p['default_devices_file'], []);
+        if (!empty($devices)) { @write_json_file($p['devices_file'], $devices); app_log('[POINTEUSE] loaded default devices from ' . $p['default_devices_file'], $log); }
+    }
     if (empty($devices)) {
         app_log('[POINTEUSE] no devices configured in ' . $p['devices_file'], $log);
         return ['ok'=>false,'error'=>'No devices configured','devices'=>[]];
