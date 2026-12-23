@@ -6,7 +6,7 @@ header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
 header('Cache-Control: no-store');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+header('Access-Control-Allow-Headers: Content-Type, X-CSRF-Token');
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 set_time_limit(0);
 
@@ -19,6 +19,19 @@ require_once __DIR__ . '/app/Mailer.php';
 auth_start_session();
 $cfg = app_load_config();
 $action = $_GET['action'] ?? $_POST['action'] ?? 'status';
+$mutatingActions = [
+    'auth_setup','auth_login','auth_logout','settings_save','test_mail','run',
+    'compteur_health','pointeuse_health','network_check','backup_now','prune_now','alerts_ack',
+    'users_save','users_delete','roles_save','roles_delete','registry_save','registry_delete',
+];
+if (in_array($action, $mutatingActions, true)) {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_out(['ok'=>false, 'error'=>'Methode non autorisee.'], 405);
+    $token = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    $expected = auth_csrf_token();
+    if ($token === '' || $expected === '' || !hash_equals($expected, $token)) {
+        json_out(['ok'=>false, 'error'=>'Jeton de securite invalide.'], 403);
+    }
+}
 
 function json_out($data, int $code = 200): void {
     http_response_code($code);
@@ -135,6 +148,7 @@ try {
                 'needs_setup'=>empty($store['users']),
                 'user'=>$user,
                 'permissions'=>auth_all_permissions(),
+                'csrf_token'=>auth_csrf_token(),
             ]);
             break;
         }
@@ -434,7 +448,7 @@ try {
             $pointeuse['connect_timeout'] = max(1, (int)($inP['connect_timeout'] ?? $pointeuse['connect_timeout'] ?? 5));
 
             $newLocal = $local;
-            $newLocal['timezone'] = trim((string)($input['timezone'] ?? $local['timezone'] ?? $cfg['timezone'] ?? 'Africa/Casablanca'));
+            $newLocal['timezone'] = trim((string)($input['timezone'] ?? $local['timezone'] ?? $cfg['timezone'] ?? 'auto'));
             $newLocal['smtp'] = $smtp;
             $newLocal['alerts'] = $alerts;
             $newLocal['compteur'] = $compteur;
@@ -443,7 +457,9 @@ try {
             $newLocal['pointeuse'] = $pointeuse;
 
             $export = "<?php\nreturn " . var_export($newLocal, true) . ";\n";
-            if (@file_put_contents($localFile, $export) === false) {
+            $tmpFile = $localFile . '.tmp';
+            if (@file_put_contents($tmpFile, $export) === false || !@rename($tmpFile, $localFile)) {
+                @unlink($tmpFile);
                 json_out(['ok'=>false,'error'=>"Impossible d'ecrire config.local.php"], 500);
             }
             db_set_setting('config', $newLocal);
@@ -509,14 +525,16 @@ try {
             $descriptorspec = [1 => ['pipe','w'], 2 => ['pipe','w']];
             $proc = proc_open($cmd, $descriptorspec, $pipes, __DIR__);
             if (!is_resource($proc)) {
-                json_out(['ok'=>false,'error'=>'Failed to start process','cmd'=>$cmd], 500);
+                app_log('run process failed: ' . $cmd);
+                json_out(['ok'=>false,'error'=>'Impossible de lancer le traitement.'], 500);
             }
             $stdout = stream_get_contents($pipes[1]);
             $stderr = stream_get_contents($pipes[2]);
             foreach ($pipes as $p) if (is_resource($p)) fclose($p);
             $code = proc_close($proc);
             $parsed = json_decode((string)$stdout, true);
-            json_out(['ok'=>$code===0,'exit_code'=>$code,'target'=>$target,'start_date'=>$startDate,'end_date'=>$endDate,'result'=>$parsed,'stdout'=>$stdout,'stderr'=>$stderr]);
+            if ($code !== 0) app_log('run ' . $target . ' exit=' . $code . ' stderr=' . substr((string)$stderr, 0, 2000));
+            json_out(['ok'=>$code===0,'exit_code'=>$code,'target'=>$target,'start_date'=>$startDate,'end_date'=>$endDate,'result'=>$parsed]);
             break;
         }
 
@@ -830,5 +848,6 @@ try {
             json_out(['ok'=>false,'error'=>'Unknown action','action'=>$action], 400);
     }
 } catch (Throwable $e) {
-    json_out(['ok'=>false,'error'=>$e->getMessage(),'trace'=>$e->getTraceAsString()], 500);
+    app_log('api ' . $action . ' error: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+    json_out(['ok'=>false,'error'=>'Erreur interne du serveur.'], 500);
 }

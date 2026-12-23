@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 
 const NAV = [
@@ -142,13 +142,27 @@ const [outputs, setOutputs] = useState(null)
     catch (e) { setError(`Echec de l'acquittement: ${e.message}`) }
   }
 
+  const pollingRef = useRef(false)
   useEffect(() => { bootstrap() }, [])
+  useEffect(() => {
+    const onExpired = () => { setAuthUser(null); setStatus(null); setSettings(null); setNotice(''); setError('Session expiree, veuillez vous reconnecter.') }
+    window.addEventListener('monitor:auth-expired', onExpired)
+    return () => window.removeEventListener('monitor:auth-expired', onExpired)
+  }, [])
   useEffect(() => { if (authUser) loadStatus() }, [authUser])
   useEffect(() => { if (authUser && page === 'logs') loadLogs() }, [page, authUser])
   useEffect(() => { if (authUser && page === 'settings' && !settings) loadSettings() }, [page, authUser])
   useEffect(() => { if (authUser && page === 'registry') loadRegistry() }, [page, authUser])
   useEffect(() => { if (authUser && page === 'files') loadOutputs() }, [page, authUser])
-  useEffect(() => { if (!authUser) return; const t = setInterval(() => loadStatus(true), 60000); return () => clearInterval(t) }, [authUser])
+  useEffect(() => {
+    if (!authUser) return
+    const t = setInterval(() => {
+      if (pollingRef.current) return
+      pollingRef.current = true
+      loadStatus(true).finally(() => { pollingRef.current = false })
+    }, 60000)
+    return () => clearInterval(t)
+  }, [authUser])
   useEffect(() => { if (navItems.length && !navItems.find(n => n.id === page)) setPage(navItems[0].id) }, [navItems, page])
 
   async function handleLogin(payload) { const r = await api.login(payload); setAuthUser(r.user); setNotice('') ; setError('') }
@@ -213,7 +227,7 @@ const [outputs, setOutputs] = useState(null)
         <div className="sidebar-foot">
           <div className="side-pill"><span className="dot live" /> Systeme actif</div>
           <div>Verification horaire auto</div>
-          <div className="muted">Fuseau: {fmt(status?.timezone, 'Africa/Casablanca')}</div>
+          <div className="muted">Fuseau: {status?.clock?.label || 'Maroc AUTO'} ({status?.clock?.offset || '+00:00'})</div>
         </div>
       </aside>
 
@@ -1077,7 +1091,7 @@ function normalizeSettings(cfg) {
   const c = cfg || {}
   const smtp = c.smtp || {}
   return {
-    timezone: c.timezone || 'Africa/Casablanca',
+    timezone: c.timezone || 'auto',
     smtp: {
       host: smtp.host || '',
       port: smtp.port ?? 587,
@@ -1181,7 +1195,7 @@ function Settings({ settings, setSettings, loading, onReload, saving, setSaving,
         </div>
         <div className="panel-body">
           <div className="form-grid">
-            <Field label="Fuseau horaire" hint="Utilise pour la planification et les horodatages."><input className="input" value={s.timezone} onChange={e => set(['timezone'], e.target.value)} placeholder="Africa/Casablanca" /></Field>
+            <Field label="Fuseau horaire" hint="Maroc AUTO : suit automatiquement l'heure systeme (GMT+0 / GMT+1)."><input className="input" value="auto — Maroc AUTO" readOnly /></Field>
             <Field label="Delai entre rappels KO (minutes)" hint="Evite le spam d'alertes pour un device toujours hors ligne."><input className="input" type="number" min="1" value={s.alerts.repeat_offline_minutes} onChange={e => set(['alerts', 'repeat_offline_minutes'], Number(e.target.value))} /></Field>
             <Field label="Retention des donnees (jours)" hint="Purge automatique quotidienne des runs, alertes et sorties (03:05)."><input className="input" type="number" min="1" value={s.alerts.retention_days} onChange={e => set(['alerts', 'retention_days'], Number(e.target.value))} /></Field>
             <Field label="Suspendre les alertes si reseau/VPN down" hint="Evite les faux KO quand le tunnel HQ ou le port forwarding est coupé."><select className="input" value={s.alerts.suppress_when_network_down ? '1' : '0'} onChange={e => set(['alerts', 'suppress_when_network_down'], e.target.value === '1')}><option value="1">Oui (recommande)</option><option value="0">Non</option></select></Field>

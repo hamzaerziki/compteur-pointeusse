@@ -33,6 +33,13 @@ function app_load_config(): array {
     db_init($cfg);
     $saved = db_get_setting('config', []);
     if (is_array($saved) && !empty($saved)) $cfg = db_array_merge($cfg, $saved);
+    $tz = (string)($cfg['timezone'] ?? 'auto');
+    if ($tz === '' || strtolower($tz) === 'auto') $tz = app_morocco_auto_timezone();
+    if ($tz !== date_default_timezone_get()) date_default_timezone_set($tz);
+    $cfg['timezone'] = $tz;
+    $cfg['timezone_label'] = 'Maroc AUTO';
+    $cfg['timezone_offset'] = (new DateTime('now'))->format('P');
+    $GLOBALS['APP_CONFIG'] = $cfg;
     return $cfg;
 }
 

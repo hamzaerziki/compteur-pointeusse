@@ -13,17 +13,23 @@ if ($uri === '/api.php') {
     return true;
 }
 
-// Serve existing static files from project root (e.g. status.php, run_web.php) if requested directly
-$rootFile = __DIR__ . $uri;
-if ($uri !== '/' && is_file($rootFile)) {
+$rootReal = realpath(__DIR__);
+$rootFile = realpath(__DIR__ . $uri);
+if ($uri !== '/' && $rootFile && $rootReal && strpos($rootFile, $rootReal) === 0 && is_file($rootFile)) {
     $ext = strtolower(pathinfo($rootFile, PATHINFO_EXTENSION));
-    $static = ['css'=>'text/css','js'=>'application/javascript','json'=>'application/json','png'=>'image/png','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','svg'=>'image/svg+xml','ico'=>'image/x-icon','txt'=>'text/plain','map'=>'application/json'];
+    $static = ['css'=>'text/css','js'=>'application/javascript','json'=>'application/json','png'=>'image/png','jpg'=>'image/jpeg','jpeg'=>'image/jpeg','svg'=>'image/svg+xml','ico'=>'image/x-icon','txt'=>'text/plain','map'=>'application/json','woff'=>'font/woff','woff2'=>'font/woff2'];
     if (isset($static[$ext])) {
         header('Content-Type: ' . $static[$ext]);
         readfile($rootFile);
         return true;
     }
-    return false; // let php built-in server handle .php etc
+}
+
+if (preg_match('/\.php$/i', $uri)) {
+    http_response_code(404);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok'=>false,'error'=>'Not found.']);
+    return true;
 }
 
 // Serve React build

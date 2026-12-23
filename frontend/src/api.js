@@ -1,16 +1,24 @@
 const BASE = import.meta.env.VITE_API_BASE || ''
+let csrfToken = ''
 
 async function request(action, opts = {}) {
+  const method = opts.method || 'GET'
   const url = `${BASE}/api.php?action=${encodeURIComponent(action)}${opts.query || ''}`
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) }
+  if (method !== 'GET') headers['X-CSRF-Token'] = csrfToken
   const res = await fetch(url, {
-    method: opts.method || 'GET',
+    method,
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    headers,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
   const text = await res.text()
   let data
   try { data = JSON.parse(text) } catch { data = { ok: false, error: 'Invalid JSON', raw: text } }
+  if (data.csrf_token) csrfToken = data.csrf_token
+  if (res.status === 401 && !['auth_login', 'auth_setup', 'auth_status'].includes(action)) {
+    window.dispatchEvent(new CustomEvent('monitor:auth-expired'))
+  }
   if (!res.ok || data.ok === false) {
     const err = new Error(data.error || `HTTP ${res.status}`)
     err.status = res.status

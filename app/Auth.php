@@ -20,7 +20,13 @@ function auth_start_session(): void {
         ]);
         session_start();
     }
+    if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(16));
     if (!empty($_SESSION['user_id'])) $_SESSION['last_activity'] = time();
+}
+
+function auth_csrf_token(): string {
+    auth_start_session();
+    return (string)($_SESSION['csrf_token'] ?? '');
 }
 
 function auth_store_path(): string {
@@ -148,13 +154,18 @@ function auth_setup(string $username, string $name, string $password): array {
     $store['users'][] = $user;
     auth_save_store($store);
     auth_start_session();
+    session_regenerate_id(true);
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(16));
     $_SESSION['user_id'] = $user['id'];
+    $_SESSION['last_activity'] = time();
     return ['ok'=>true, 'user'=>auth_public_user($user, $store)];
 }
 
 function auth_rate_key(): string {
     $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
-    return md5($ip . '|' . strtolower(trim((string)($_POST['username'] ?? ''))));
+    $body = json_decode((string)file_get_contents('php://input'), true);
+    $username = is_array($body) ? (string)($body['username'] ?? '') : (string)($_POST['username'] ?? '');
+    return md5($ip . '|' . strtolower(trim($username)));
 }
 
 function auth_login_attempts(string $key): array {
@@ -200,7 +211,10 @@ function auth_login(string $username, string $password): array {
         $user['last_login'] = date('Y-m-d H:i:s');
         auth_save_store($store);
         auth_start_session();
+        session_regenerate_id(true);
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(16));
         $_SESSION['user_id'] = $user['id'];
+        $_SESSION['last_activity'] = time();
         return ['ok'=>true, 'user'=>auth_public_user($user, $store)];
     }
     auth_login_failed($key);
