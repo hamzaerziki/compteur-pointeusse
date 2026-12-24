@@ -87,7 +87,7 @@ function pointeuse_health_run(array $cfg): array {
         }
 
         $shouldAlert = ($prev['status'] ?? null) !== 'ko';
-        if (!$shouldAlert) {
+        if (!$shouldAlert && !empty($cfg['alerts']['pointeuse_repeat_offline'])) {
             $lastAlert = !empty($prev['last_alert_at']) ? strtotime($prev['last_alert_at']) : 0;
             $shouldAlert = $lastAlert === 0 || (time() - $lastAlert) >= $repeatMinutes * 60;
         }
@@ -238,9 +238,8 @@ function pointeuse_run(array $cfg): array {
             $koCount++;
             $entry['status'] = 'ko';
             $entry['error'] = $check['error'] ?? 'unreachable';
-            $shouldAlert = false;
-            if ($prev['status'] !== 'ko') $shouldAlert = true;
-            else {
+            $shouldAlert = ($prev['status'] ?? null) !== 'ko';
+            if (!$shouldAlert && !empty($cfg['alerts']['pointeuse_repeat_offline'])) {
                 $lastAlert = $prev['last_alert_at'] ? strtotime($prev['last_alert_at']) : 0;
                 if ($lastAlert === 0 || (time() - $lastAlert) >= $repeatMinutes * 60) $shouldAlert = true;
             }
