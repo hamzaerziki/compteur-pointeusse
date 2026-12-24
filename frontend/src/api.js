@@ -71,6 +71,8 @@ export const api = {
   devicesManageDelete: (payload) => request('devices_manage_delete', { method: 'POST', body: payload }),
   storeEmailsList: () => request('store_emails_list'),
   storeEmailsSave: (payload) => request('store_emails_save', { method: 'POST', body: payload }),
+  pointeuseTimeSyncStatus: () => request('pointeuse_time_sync_status'),
+  pointeuseTimeSyncRun: (payload = {}) => request('pointeuse_time_sync_run', { method: 'POST', body: payload }),
   outputList: () => request('output_list'),
   outputFileUrl: (folder, file, preview = false) => `${BASE}/api.php?action=output_file&folder=${encodeURIComponent(folder)}&file=${encodeURIComponent(file)}${preview ? '&preview=1' : ''}`,
 }

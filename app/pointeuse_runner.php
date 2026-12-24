@@ -3,6 +3,7 @@
 require_once __DIR__ . '/common.php';
 require_once __DIR__ . '/Mailer.php';
 require_once __DIR__ . '/PointeuseNotifier.php';
+require_once __DIR__ . '/PointeuseTimeSync.php';
 require_once __DIR__ . '/ZKTecoClient.php';
 
 function pointeuse_check_port(string $ip, int $port, int $timeout): array {
@@ -47,6 +48,10 @@ function pointeuse_health_run(array $cfg): array {
     $suppressNetworkAlerts = !array_key_exists('suppress_when_network_down', $cfg['alerts'] ?? [])
         || !empty($cfg['alerts']['suppress_when_network_down']);
     $timeout = (int)($p['connect_timeout'] ?? 5);
+    $tsCfg = pointeuse_time_sync_settings($cfg);
+    $timeSyncEnabled = !empty($tsCfg['enabled']) && !empty($tsCfg['on_health']);
+    $timeSyncFile = $tsCfg['state_file'];
+    $timeSyncState = $timeSyncEnabled ? read_json_file($timeSyncFile, ['devices'=>[], 'runs'=>[]]) : null;
 
     $okList = [];
     $koList = [];
@@ -79,6 +84,14 @@ function pointeuse_health_run(array $cfg): array {
                     'status'=>'ok','name'=>$name,'checked_at'=>$now,'last_check_at'=>$now,
                     'last_ok_at'=>$now,'last_error'=>null,'ping_ms'=>$check['ms'] ?? null,
                 ]);
+                if ($timeSyncEnabled) {
+                    $ts = pointeuse_time_sync_one($dev, $cfg, false, $timeSyncState, $timeSyncFile);
+                    $item['time_sync'] = $ts;
+                    $devicesState[$key]['time_sync'] = [
+                        'device_time'=>$ts['device_time'], 'drift_seconds'=>$ts['drift_seconds'],
+                        'action'=>$ts['action'], 'checked_at'=>$ts['checked_at'], 'error'=>$ts['error'] ?? null,
+                    ];
+                }
                 app_log("[POINTEUSE-HEALTH][OK] $name ($ip:$port) ms={$check['ms']}", $log);
                 continue;
             }
@@ -189,6 +202,10 @@ function pointeuse_run(array $cfg): array {
     $timeout = (int)($p['connect_timeout'] ?? 5);
     $daysBack = max(1, (int)($p['days_back'] ?? 7));
     $cutoff = (new DateTime('today'))->modify('-'.$daysBack.' days')->format('Y-m-d 00:00:00');
+    $tsCfg = pointeuse_time_sync_settings($cfg);
+    $timeSyncEnabled = !empty($tsCfg['enabled']) && !empty($tsCfg['on_extract']);
+    $timeSyncFile = $tsCfg['state_file'];
+    $timeSyncState = $timeSyncEnabled ? read_json_file($timeSyncFile, ['devices'=>[], 'runs'=>[]]) : null;
 
     $alerts = [];
     $recoveries = [];
@@ -225,6 +242,10 @@ function pointeuse_run(array $cfg): array {
                 $extract = pointeuse_extract_device($ip, $port, $timeout, $cutoff, $p['output_dir'], $id, $name, $log);
             }
             $entry['extract'] = $extract;
+            if ($timeSyncEnabled) {
+                $ts = pointeuse_time_sync_one($dev, $cfg, false, $timeSyncState, $timeSyncFile);
+                $entry['time_sync'] = $ts;
+            }
 
             if ($prev['status'] === 'ko' && $notifyRecovery) {
                 $recoveries[] = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port];
@@ -233,6 +254,13 @@ function pointeuse_run(array $cfg): array {
                 'status'=>'ok','last_ok_at'=>$now,'last_check_at'=>$now,'checked_at'=>$now,'last_seen_name'=>$name,
                 'last_error'=>null,'last_extract'=>$extract['summary'] ?? null,'name'=>$name,'ip'=>$ip,'port'=>$port,'machineNo'=>$machineNo,
             ]);
+            if (!empty($entry['time_sync'])) {
+                $ts = $entry['time_sync'];
+                $devicesState[$key]['time_sync'] = [
+                    'device_time'=>$ts['device_time'], 'drift_seconds'=>$ts['drift_seconds'],
+                    'action'=>$ts['action'], 'checked_at'=>$ts['checked_at'], 'error'=>$ts['error'] ?? null,
+                ];
+            }
             app_log("[POINTEUSE][OK] $name ($ip:$port) ms={$check['ms']}", $log);
         } else {
             $koCount++;

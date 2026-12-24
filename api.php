@@ -14,6 +14,7 @@ require_once __DIR__ . '/app/common.php';
 require_once __DIR__ . '/app/Auth.php';
 require_once __DIR__ . '/app/compteur_health.php';
 require_once __DIR__ . '/app/pointeuse_runner.php';
+require_once __DIR__ . '/app/PointeuseTimeSync.php';
 require_once __DIR__ . '/app/Mailer.php';
 
 auth_start_session();
@@ -23,7 +24,7 @@ $mutatingActions = [
     'auth_setup','auth_login','auth_logout','settings_save','test_mail','run',
     'compteur_health','pointeuse_health','network_check','backup_now','prune_now','alerts_ack',
     'users_save','users_delete','roles_save','roles_delete','registry_save','registry_delete',
-    'devices_manage_save','devices_manage_delete','store_emails_save',
+    'devices_manage_save','devices_manage_delete','store_emails_save','pointeuse_time_sync_run',
 ];
 if (in_array($action, $mutatingActions, true)) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_out(['ok'=>false, 'error'=>'Methode non autorisee.'], 405);
@@ -129,6 +130,7 @@ $permissionMap = [
     'registry_list'=>'view', 'registry_save'=>'run', 'registry_delete'=>'run',
     'devices_manage_list'=>'view', 'devices_manage_save'=>'run', 'devices_manage_delete'=>'run',
     'store_emails_list'=>'view', 'store_emails_save'=>'settings',
+    'pointeuse_time_sync_status'=>'view', 'pointeuse_time_sync_run'=>'run',
 ];
 $requirePermission = function(string $permission) use (&$currentUser, $needsSetup) {
     if ($needsSetup) json_out(['ok'=>false, 'error'=>'Initialisation administrateur requise.', 'needs_setup'=>true], 403);
@@ -546,7 +548,14 @@ try {
             $devices = db_devices('pointeuse');
             if (empty($devices)) $devices = read_json_file($cfg['pointeuse']['devices_file'], []);
             if (empty($devices) && !empty($cfg['pointeuse']['default_devices_file'])) $devices = read_json_file($cfg['pointeuse']['default_devices_file'], []);
-            json_out(['ok'=>true,'devices'=>dedupe_pointeuse_devices($devices)]);
+            $tsState = read_json_file(pointeuse_time_sync_state_file($cfg), ['devices'=>[]]);
+            json_out([
+                'ok'=>true,
+                'devices'=>dedupe_pointeuse_devices($devices),
+                'time_sync'=>pointeuse_time_sync_settings($cfg),
+                'time_sync_devices'=>$tsState['devices'] ?? [],
+                'time_sync_last_run_at'=>$tsState['last_run_at'] ?? null,
+            ]);
             break;
         }
 
@@ -795,12 +804,15 @@ try {
                     'excluded'=>app_pointeuse_is_excluded($d, $cfg),
                 ];
             }
+            $tsState = read_json_file(pointeuse_time_sync_state_file($cfg), ['devices'=>[]]);
             json_out([
                 'ok'=>true,
                 'compteurs'=>$compteurs,
                 'pointeuses'=>$pointeuses,
                 'compteur_custom_file'=>$c['custom_file'] ?? (__DIR__ . '/app/data/compteurs_custom.php'),
                 'pointeuse_devices_file'=>$devPath,
+                'time_sync'=>pointeuse_time_sync_settings($cfg),
+                'time_sync_devices'=>$tsState['devices'] ?? [],
             ]);
             break;
         }
@@ -956,6 +968,28 @@ try {
             if (!write_json_file($path, $current)) json_out(['ok'=>false,'error'=>'Impossible d\'ecrire la configuration des emails.'], 500);
             app_log('[STORE-EMAILS] saved ' . count($updates) . ' overrides', $cfg['log_file'] ?? null);
             json_out(['ok'=>true,'message'=>'Emails boutiques enregistres.']);
+            break;
+        }
+
+        case 'pointeuse_time_sync_status': {
+            $state = read_json_file(pointeuse_time_sync_state_file($cfg), ['devices'=>[], 'runs'=>[]]);
+            json_out([
+                'ok'=>true,
+                'settings'=>pointeuse_time_sync_settings($cfg),
+                'devices'=>$state['devices'] ?? [],
+                'last_run_at'=>$state['last_run_at'] ?? null,
+                'last_summary'=>$state['last_summary'] ?? null,
+                'server_time'=>date('Y-m-d H:i:s'),
+                'timezone'=>app_morocco_auto_timezone(),
+            ]);
+            break;
+        }
+
+        case 'pointeuse_time_sync_run': {
+            $input = read_json_input();
+            $onlyIds = isset($input['id']) && $input['id'] !== '' ? [$input['id']] : null;
+            $force = !empty($input['force']);
+            json_out(pointeuse_time_sync_run($cfg, $onlyIds, $force));
             break;
         }
 

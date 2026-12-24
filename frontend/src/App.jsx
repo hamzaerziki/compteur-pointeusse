@@ -1283,8 +1283,13 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
   const [emailMap, setEmailMap] = useState(null)
   const [emailDraft, setEmailDraft] = useState({})
   const [savingEmails, setSavingEmails] = useState(false)
+  const [timeSync, setTimeSync] = useState(null)
+  const [syncBusy, setSyncBusy] = useState('')
 
   const rows = tab === 'compteur' ? (data?.compteurs || []) : (data?.pointeuses || [])
+  const tsDevices = timeSync?.devices || {}
+  function tsKey(x) { return `${x.ip || ''}:${x.port || 4370}|${x.machineNo || ''}` }
+  function tsInfo(x) { return tsDevices[tsKey(x)] || null }
 
   async function loadStoreEmails() {
     try {
@@ -1295,7 +1300,19 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
       setEmailDraft(next)
     } catch (err) { onError(err.message) }
   }
-  useEffect(() => { if (tab === 'pointeuse') loadStoreEmails() }, [tab])
+  async function loadTimeSync() {
+    try { setTimeSync(await api.pointeuseTimeSyncStatus()) } catch (err) { onError(err.message) }
+  }
+  async function runTimeSync(id, force) {
+    const key = id || 'all'
+    setSyncBusy(key)
+    try {
+      const d = await api.pointeuseTimeSyncRun(id ? { id, force } : { force })
+      onNotice(`Heure pointeuse : ${d.counts?.synced || 0} synchronisee(s), ${d.counts?.ok || 0} correcte(s), ${d.counts?.failed || 0} echec(s).`)
+      await loadTimeSync(); await onReload()
+    } catch (err) { onError(err.message) } finally { setSyncBusy('') }
+  }
+  useEffect(() => { if (tab === 'pointeuse') { loadStoreEmails(); loadTimeSync() } }, [tab])
   async function saveStoreEmails(e) {
     e.preventDefault()
     setSavingEmails(true)
@@ -1359,7 +1376,7 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
         </div>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>{tab==='compteur'?'Code':'ID'}</th><th>Nom / Boutique</th><th>IP</th><th>Port</th>{tab==='pointeuse' ? <th>Email boutique</th> : null}<th>Origine</th>{canEdit ? <th>Actions</th> : null}</tr></thead>
+            <thead><tr><th>{tab==='compteur'?'Code':'ID'}</th><th>Nom / Boutique</th><th>IP</th><th>Port</th>{tab==='pointeuse' ? <th>Email boutique</th> : null}{tab==='pointeuse' ? <th>Heure pointeuse</th> : null}<th>Origine</th>{canEdit ? <th>Actions</th> : null}</tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={tab==='compteur' ? r.code : (r.id || r.ip + ':' + r.port)}>
@@ -1368,6 +1385,7 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
                   <td className="cell-ip">{fmt(r.ip)}</td>
                   <td className="mono">{r.port}</td>
                   {tab==='pointeuse' ? <td className="small">{r.excluded ? <span className="pill pill-na">Exclu (pas de mail boutique)</span> : (r.email ? <span className="pill pill-ok">{r.email}</span> : <span className="pill pill-na">Non relie</span>)}</td> : null}
+                  {tab==='pointeuse' ? <td className="small">{(() => { const t = tsInfo(r); if (!t || !t.device_time) return <span className="pill pill-na">Inconnue</span>; const d = t.drift_seconds; const ok = d !== null && Math.abs(d) <= (timeSync?.settings?.max_drift_seconds || 60); return <span className={`pill ${ok ? 'pill-ok' : 'pill-ko'}`} title={fmt(t.error)}>{fmt(t.device_time)} ({d === null ? '?' : (d > 0 ? '+' : '') + d + 's'})</span> })()}</td> : null}
                   <td className="small muted">{fmt(r.source || 'fichier')}</td>
                   {canEdit ? <td className="toolbar">
                     <button className="btn btn-ghost btn-sm" onClick={()=>edit(r)}>Modifier</button>
@@ -1402,6 +1420,30 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
             <button className="btn btn-primary" disabled={savingEmails}>{savingEmails ? <Spinner /> : <Icon name="check" size={16} />} Enregistrer les emails boutiques</button>
           </div> : null}
         </form>
+      </Panel> : null}
+
+      {tab === 'pointeuse' && timeSync ? <Panel title="Heure des pointeuses (detection + synchronisation)" desc={`L'heure de chaque pointeuse est lue via le protocole ZKTeco et comparee a l'heure du serveur (${fmt(timeSync.server_time)}). Si l'ecart depasse ${timeSync.settings?.max_drift_seconds || 60} secondes, l'heure est corrigee automatiquement lors du controle horaire. Verification manuelle ci-dessous.`}
+        action={<button className="btn btn-secondary btn-sm" disabled={!!syncBusy} onClick={()=>runTimeSync(null, true)}>{syncBusy === 'all' ? <Spinner /> : <Icon name="refresh" size={16} />} Verifier & synchroniser toutes</button>}>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Pointeuse</th><th>IP:Port</th><th>Heure pointeuse</th><th>Ecart</th><th>Derniere action</th>{canEdit ? <th>Action</th> : null}</tr></thead>
+            <tbody>
+              {(data?.pointeuses || []).map(x => {
+                const t = tsInfo(x)
+                const d = t?.drift_seconds
+                const ok = d !== null && d !== undefined && Math.abs(d) <= (timeSync.settings?.max_drift_seconds || 60)
+                return <tr key={x.id || x.ip + ':' + x.port}>
+                  <td className="cell-name">{fmt(x.name)}</td>
+                  <td className="mono small">{fmt(x.ip)}:{x.port}</td>
+                  <td className="mono small">{fmt(t?.device_time)}</td>
+                  <td className="small">{d === null || d === undefined ? '-' : <span className={`pill ${ok ? 'pill-ok' : 'pill-ko'}`}>{(d > 0 ? '+' : '') + d + 's'}</span>}</td>
+                  <td className="small muted">{fmt(t?.action || '-')} {t?.error ? `(${fmt(t.error)})` : ''}</td>
+                  {canEdit ? <td><button className="btn btn-ghost btn-sm" disabled={!!syncBusy} onClick={()=>runTimeSync(x.id, true)}>{syncBusy === x.id ? <Spinner /> : 'Sync'}</button></td> : null}
+                </tr>
+              })}
+            </tbody>
+          </table>
+        </div>
       </Panel> : null}
 
       {canEdit ? <Panel title={draft.code || draft.id ? 'Modifier un appareil' : 'Ajouter un appareil'} desc="Le bouton Enregistrer teste aussi l'ouverture du port (TCP) et affiche le resultat.">

@@ -9,6 +9,7 @@ require_once __DIR__ . '/app/common.php';
 require_once __DIR__ . '/app/compteur_runner.php';
 require_once __DIR__ . '/app/compteur_health.php';
 require_once __DIR__ . '/app/pointeuse_runner.php';
+require_once __DIR__ . '/app/PointeuseTimeSync.php';
 require_once __DIR__ . '/app/Mailer.php';
 
 function cli_option(array $args, string $name): ?string {
@@ -31,6 +32,8 @@ $testMail = in_array('--test-mail', $args, true);
 $doHealth = in_array('--compteur-health', $args, true);
 $doPointeuseHealth = in_array('--pointeuse-health', $args, true);
 $doNetworkCheck = in_array('--network-check', $args, true);
+$doTimeSync = in_array('--pointeuse-time-sync', $args, true);
+$forceTimeSync = in_array('--force-time-sync', $args, true);
 $singleDate = cli_option($args, '--date');
 $startDate = cli_option($args, '--start') ?? cli_option($args, '--date-from');
 $endDate = cli_option($args, '--end') ?? cli_option($args, '--date-to');
@@ -59,6 +62,12 @@ if ($testMail) {
 if ($doNetworkCheck) {
     $results['network_check'] = network_diagnostics($cfg);
     network_save_diagnostics($results['network_check']);
+    echo json_encode($results, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . PHP_EOL;
+    exit(0);
+}
+
+if ($doTimeSync) {
+    $results['pointeuse_time_sync'] = pointeuse_time_sync_run($cfg, null, $forceTimeSync);
     echo json_encode($results, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . PHP_EOL;
     exit(0);
 }

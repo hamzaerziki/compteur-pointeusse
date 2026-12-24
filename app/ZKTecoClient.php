@@ -10,7 +10,10 @@ class ZKTecoClient {
     private $sock = null;
     private int $sessionId = 0;
     private int $replyId = 0;
+    private bool $smallPackets = false;
 
+    const CMD_GET_TIME = 201;
+    const CMD_SET_TIME = 202;
     const CMD_CONNECT = 1000;
     const CMD_EXIT = 1001;
     const CMD_ENABLEDEVICE = 1002;
@@ -26,6 +29,10 @@ class ZKTecoClient {
         $this->timeout = $timeout;
     }
 
+    public function useSmallPackets(bool $on = true): void {
+        $this->smallPackets = $on;
+    }
+
     public function connect(): bool {
         $this->sock = @fsockopen($this->ip, $this->port, $errno, $errstr, $this->timeout);
         if (!$this->sock) { $this->lastError = "fsockopen: $errstr ($errno)"; return false; }
@@ -34,7 +41,7 @@ class ZKTecoClient {
         $this->replyId = 0;
         $pkt = $this->createHeader(self::CMD_CONNECT, '', $this->sessionId, $this->replyId);
         if (!$this->send($pkt)) return false;
-        $res = $this->recv();
+        $res = $this->smallPackets ? $this->recvSmall() : $this->recv();
         if (!$res || !$res['ok']) { $this->lastError = 'connect reply failed'; return false; }
         $this->sessionId = $res['session_id'];
         $this->replyId = $res['reply_id'];
@@ -104,10 +111,45 @@ class ZKTecoClient {
         ];
     }
 
+    private function recvSmall(): ?array {
+        $header = '';
+        $deadline = microtime(true) + max($this->timeout, 2);
+        while (strlen($header) < 8 && microtime(true) < $deadline) {
+            $read = [$this->sock]; $write = null; $except = null;
+            $sel = @stream_select($read, $write, $except, 0, 200000);
+            if ($sel === false) break;
+            if ($sel === 0) continue;
+            $chunk = @fread($this->sock, 8 - strlen($header));
+            if ($chunk === false || $chunk === '') break;
+            $header .= $chunk;
+        }
+        if (strlen($header) < 8) return null;
+        $h = unpack('vcommand/vchksum/vsession_id/vreply_id', $header);
+        $payload = '';
+        $idleDeadline = microtime(true) + 0.25;
+        while (microtime(true) < $idleDeadline) {
+            $read = [$this->sock]; $write = null; $except = null;
+            $sel = @stream_select($read, $write, $except, 0, 60000);
+            if ($sel === false || $sel === 0) break;
+            $chunk = @fread($this->sock, 1024);
+            if ($chunk === false || $chunk === '') break;
+            $payload .= $chunk;
+            if (strlen($payload) >= 4 && $h['command'] !== 1500) break;
+        }
+        return [
+            'ok' => ($h['command'] === 2000 || $h['command'] === 1500 || $h['command'] === 500),
+            'command' => $h['command'],
+            'session_id' => $h['session_id'],
+            'reply_id' => $h['reply_id'],
+            'payload' => $payload,
+            'raw' => $header . $payload,
+        ];
+    }
+
     private function command(int $command, string $commandString = ''): ?array {
         $pkt = $this->createHeader($command, $commandString, $this->sessionId, $this->replyId);
         if (!$this->send($pkt)) return null;
-        $res = $this->recv();
+        $res = $this->smallPackets ? $this->recvSmall() : $this->recv();
         if ($res) {
             $this->sessionId = $res['session_id'];
             if ($res['reply_id'] !== null) $this->replyId = $res['reply_id'];
@@ -139,6 +181,50 @@ class ZKTecoClient {
         $replyIdPacked = pack('v', $replyId);
         $buf = pack('v', $command) . pack('v', $chksum) . pack('v', $sessionId) . $replyIdPacked . $commandString;
         return $buf;
+    }
+
+    public static function encodeTimeValue(DateTimeInterface $dt): int {
+        $y = ((int)$dt->format('Y')) % 100;
+        $m = (int)$dt->format('n');
+        $d = (int)$dt->format('j');
+        $h = (int)$dt->format('G');
+        $i = (int)$dt->format('i');
+        $s = (int)$dt->format('s');
+        return (($y * 12 * 31 + ($m - 1) * 31 + $d - 1) * 86400) + (($h * 60 + $i) * 60 + $s);
+    }
+
+    public static function decodeTimeValue(int $t): ?string {
+        if ($t < 0 || $t > 4000000000) return null;
+        $sec = $t % 60; $t = intdiv($t, 60);
+        $min = $t % 60; $t = intdiv($t, 60);
+        $hour = $t % 24; $t = intdiv($t, 24);
+        $day = ($t % 31) + 1; $t = intdiv($t, 31);
+        $month = ($t % 12) + 1; $t = intdiv($t, 12);
+        $year = $t + 2000;
+        if ($year < 2000 || $year > 2099 || $month < 1 || $month > 12 || $day < 1 || $day > 31) return null;
+        return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $year, $month, $day, $hour, $min, $sec);
+    }
+
+    public function getDeviceTime(): array {
+        $res = $this->command(self::CMD_GET_TIME, '');
+        if (!$res || empty($res['ok'])) {
+            return ['ok'=>false, 'error'=>($res['command'] ?? 0) === 2001 ? 'device rejected CMD_GET_TIME' : 'no time reply'];
+        }
+        $payload = $res['payload'] ?? '';
+        if (strlen($payload) < 4) return ['ok'=>false, 'error'=>'short time reply'];
+        $value = unpack('V', substr($payload, 0, 4))[1];
+        $time = self::decodeTimeValue($value);
+        if ($time === null) return ['ok'=>false, 'error'=>'invalid device time'];
+        return ['ok'=>true, 'device_time'=>$time, 'value'=>$value];
+    }
+
+    public function setDeviceTime(DateTimeInterface $dt): array {
+        $value = self::encodeTimeValue($dt);
+        $res = $this->command(self::CMD_SET_TIME, pack('V', $value));
+        if (!$res || empty($res['ok'])) {
+            return ['ok'=>false, 'error'=>($res['command'] ?? 0) === 2001 ? 'device rejected CMD_SET_TIME' : 'no set-time reply'];
+        }
+        return ['ok'=>true, 'system_time'=>$dt->format('Y-m-d H:i:s'), 'value'=>$value];
     }
 
     public function getAttendance(): array {

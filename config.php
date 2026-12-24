@@ -64,6 +64,15 @@ $defaults = [
         'connect_timeout' => 5, // seconds for port check
         'extract_on_check' => true, // try to pull attendance when online
         'days_back' => 7,
+        'time_sync' => [
+            'enabled' => true,
+            'max_drift_seconds' => 60,
+            'cooldown_minutes' => 30,
+            'verify_after_set' => true,
+            'on_health' => true,
+            'on_extract' => true,
+            'state_file' => __DIR__ . '/app/data/pointeuse_time_sync_state.json',
+        ],
     ],
 
     // Alerting
