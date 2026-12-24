@@ -1357,11 +1357,11 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
         <form onSubmit={save} className="form-grid">
           <Field label="Type"><select className="input" value={tab} onChange={e=>switchTab(e.target.value)}><option value="compteur">Compteur</option><option value="pointeuse">Pointeuse</option></select></Field>
           {tab === 'compteur'
-            ? <Field label="Code compteur" hint="Ex: CPBC1_001 (identifiant dans le fichier ERP)"><input className="input" value={draft.code} onChange={e=>set({...draft,code:e.target.value})} placeholder="CPBC1_..." required /></Field>
-            : <Field label="Numero machine" hint="MachineNo ZKTeco (optionnel)"><input className="input" value={draft.machineNo} onChange={e=>set({...draft,machineNo:e.target.value})} placeholder="Ex: 1" /></Field>}
-          <Field label="Nom / Boutique"><input className="input" value={draft.name} onChange={e=>set({...draft,name:e.target.value})} placeholder="Nom du magasin" required /></Field>
-          <Field label="Adresse IP"><input className="input" value={draft.ip} onChange={e=>set({...draft,ip:e.target.value})} placeholder="192.168.1.10" required /></Field>
-          <Field label="Port" hint="Compteur: 80 (ou port HTTP configure), Pointeuse: 4370"><input className="input" type="number" min="1" max="65535" value={draft.port} onChange={e=>set({...draft,port:Number(e.target.value)})} required /></Field>
+            ? <Field label="Code compteur" hint="Ex: CPBC1_001 (identifiant dans le fichier ERP)"><input className="input" value={draft.code} onChange={e=>setDraft({...draft,code:e.target.value})} placeholder="CPBC1_..." required /></Field>
+            : <Field label="Numero machine" hint="MachineNo ZKTeco (optionnel)"><input className="input" value={draft.machineNo} onChange={e=>setDraft({...draft,machineNo:e.target.value})} placeholder="Ex: 1" /></Field>}
+          <Field label="Nom / Boutique"><input className="input" value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} placeholder="Nom du magasin" required /></Field>
+          <Field label="Adresse IP"><input className="input" value={draft.ip} onChange={e=>setDraft({...draft,ip:e.target.value})} placeholder="192.168.1.10" required /></Field>
+          <Field label="Port" hint="Compteur: 80 (ou port HTTP configure), Pointeuse: 4370"><input className="input" type="number" min="1" max="65535" value={draft.port} onChange={e=>setDraft({...draft,port:Number(e.target.value)})} required /></Field>
           <div className="field full toolbar">
             <button className="btn btn-primary" disabled={busy}>{busy ? <Spinner /> : <Icon name="check" size={16} />} Enregistrer</button>
             <button type="button" className="btn btn-secondary" onClick={reset}>Annuler</button>
