@@ -1367,7 +1367,7 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
                   <td className="cell-name">{fmt(r.name)}</td>
                   <td className="cell-ip">{fmt(r.ip)}</td>
                   <td className="mono">{r.port}</td>
-                  {tab==='pointeuse' ? <td className="small">{r.email ? <span className="pill pill-ok">{r.email}</span> : <span className="pill pill-na">Non relie</span>}</td> : null}
+                  {tab==='pointeuse' ? <td className="small">{r.excluded ? <span className="pill pill-na">Exclu (pas de mail boutique)</span> : (r.email ? <span className="pill pill-ok">{r.email}</span> : <span className="pill pill-na">Non relie</span>)}</td> : null}
                   <td className="small muted">{fmt(r.source || 'fichier')}</td>
                   {canEdit ? <td className="toolbar">
                     <button className="btn btn-ghost btn-sm" onClick={()=>edit(r)}>Modifier</button>
@@ -1390,9 +1390,9 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
               <tbody>
                 {(emailMap.devices || []).map(x => (
                   <tr key={x.id}>
-                    <td className="cell-name">{fmt(x.name)}</td>
+                    <td className="cell-name">{fmt(x.name)} {x.excluded ? <span className="pill pill-na">Exclu</span> : null}</td>
                     <td className="mono small">{fmt(x.ip)}:{x.port}</td>
-                    <td><input className="input" type="email" value={emailDraft[x.id] ?? ''} onChange={e=>setEmailDraft({...emailDraft,[x.id]:e.target.value})} placeholder="boutique@safari.ma" style={{minWidth:240}} /></td>
+                    <td><input className="input" type="email" value={emailDraft[x.id] ?? ''} onChange={e=>setEmailDraft({...emailDraft,[x.id]:e.target.value})} placeholder="boutique@safari.ma" style={{minWidth:240}} disabled={!!x.excluded} /></td>
                   </tr>
                 ))}
               </tbody>

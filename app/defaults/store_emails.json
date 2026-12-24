@@ -1,4 +1,15 @@
 {
+  "excluded_stores": [
+    "GANT BORJ FES",
+    "LACOSTE AERIAMALL",
+    "LACOSTE MARJANE CALIFORNIE",
+    "LONGCHAMP M AVENUE",
+    "gant.borjfes@safari.ma",
+    "lacoste.aeriamall@safari.ma",
+    "longchampmavenue@safari.ma",
+    "p_29_134",
+    "p_40_140"
+  ],
   "stores": {
     "BOSS M AVENUE": "bossmavenue@safari.ma",
     "GANT AERIAMALL": "gant.aeriamall@safari.ma",

@@ -72,6 +72,7 @@ $defaults = [
         'pointeuse_store_notify' => true,
         // ping every check, but email only on DOWN transition and UP recovery (no hourly repeat)
         'pointeuse_repeat_offline' => false,
+        'pointeuse_excluded_stores' => [],
         'admin_email' => 'h.erziki@safari.ma',
         // send "recovered" email when device comes back online
         'notify_recovery' => true,

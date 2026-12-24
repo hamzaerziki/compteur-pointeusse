@@ -7,7 +7,7 @@ function pointeuse_notify_recipients(array $dev, array $cfg): array {
     $admin = trim((string)($cfg['alerts']['admin_email'] ?? 'h.erziki@safari.ma'));
     $smtpTo = $cfg['smtp']['to'] ?? [];
     if (is_string($smtpTo)) $smtpTo = preg_split('/[\s,;]+/', $smtpTo) ?: [];
-    $store = app_store_email_for_pointeuse($dev, $cfg);
+    $store = app_pointeuse_is_excluded($dev, $cfg) ? null : app_store_email_for_pointeuse($dev, $cfg);
     $list = [];
     foreach (array_merge([$admin], is_array($smtpTo) ? $smtpTo : [], [$store]) as $email) {
         $email = trim((string)$email);
@@ -23,7 +23,8 @@ function pointeuse_send_status_mail(Mailer $mailer, array $dev, string $kind, ar
     $ip = (string)($dev['ip'] ?? '');
     $port = (int)($dev['port'] ?? 4370);
     $machineNo = (string)($dev['machineNo'] ?? '');
-    $storeEmail = app_store_email_for_pointeuse($dev, $cfg);
+    $excluded = app_pointeuse_is_excluded($dev, $cfg);
+    $storeEmail = $excluded ? null : app_store_email_for_pointeuse($dev, $cfg);
     $recipients = pointeuse_notify_recipients($dev, $cfg);
     $now = date('Y-m-d H:i:s');
     $detail = trim((string)($error ?? $dev['error'] ?? ''));
@@ -35,9 +36,11 @@ function pointeuse_send_status_mail(Mailer $mailer, array $dev, string $kind, ar
             . $info . "\n\nCordialement,\nMonitoring Compteurs/Pointeuses";
     } else {
         $subject = '[POINTEUSE HORS LIGNE] ' . $name . ' - ' . $ip . ':' . $port;
-        $body = "Bonjour,\n\nLa pointeuse {$name} ({$ip}:{$port}) est hors ligne / injoignable."
-            . ($detail !== '' ? "\nDetail: {$detail}" : '')
-            . "\n\nMerci de verifier la connexion reseau et l'alimentation de la pointeuse. L'equipe informatique est informee.\n\n"
+        $body = "Bonjour,\n\n"
+            . "Alerte : votre pointeuse {$name} ({$ip}:{$port}) est hors ligne / non connectee."
+            . ($detail !== '' ? "\nDetail technique: {$detail}" : '')
+            . "\n\nMerci de verifier que le cable d'alimentation est branche et que le cable Ethernet (RJ45) est bien connecte a la pointeuse et au switch."
+            . "\nL'equipe informatique est egalement informee.\n\n"
             . $info . "\n\nCordialement,\nMonitoring Compteurs/Pointeuses";
     }
 

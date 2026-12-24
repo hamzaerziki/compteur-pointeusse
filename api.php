@@ -791,7 +791,8 @@ try {
                     'ip'=>(string)($d['ip'] ?? ''),
                     'port'=>(int)($d['port'] ?? 4370),
                     'machineNo'=>(string)($d['machineNo'] ?? ''),
-                    'email'=>app_store_email_for_pointeuse($d, $cfg),
+                    'email'=>app_pointeuse_is_excluded($d, $cfg) ? null : app_store_email_for_pointeuse($d, $cfg),
+                    'excluded'=>app_pointeuse_is_excluded($d, $cfg),
                 ];
             }
             json_out([
@@ -919,7 +920,8 @@ try {
                     'name'=>(string)($d['name'] ?? ''),
                     'ip'=>(string)($d['ip'] ?? ''),
                     'port'=>(int)($d['port'] ?? 4370),
-                    'email'=>app_store_email_for_pointeuse($d, $cfg),
+                    'email'=>app_pointeuse_is_excluded($d, $cfg) ? null : app_store_email_for_pointeuse($d, $cfg),
+                    'excluded'=>app_pointeuse_is_excluded($d, $cfg),
                 ];
             }
             json_out([

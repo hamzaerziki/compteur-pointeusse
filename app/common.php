@@ -117,7 +117,7 @@ function state_get(array &$state, string $key, $default = null) {
 }
 
 function app_norm_store_key(string $s): string {
-    $s = mb_strtolower(trim($s), 'UTF-8');
+    $s = strtolower(trim($s));
     $s = strtr($s, ['é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','à'=>'a','â'=>'a','ä'=>'a','î'=>'i','ï'=>'i','ô'=>'o','ö'=>'o','ù'=>'u','û'=>'u','ü'=>'u','ç'=>'c','œ'=>'oe','æ'=>'ae']);
     $s = preg_replace('/[^a-z0-9]+/', ' ', $s) ?? '';
     $s = trim(preg_replace('/\s+/', ' ', $s) ?? '');
@@ -131,6 +131,28 @@ function app_norm_store_key(string $s): string {
     ];
     $s = strtr($s, $repl);
     return trim(preg_replace('/\s+/', ' ', $s) ?? '');
+}
+
+function app_pointeuse_is_excluded(array $dev, array $cfg): bool {
+    $file = $cfg['pointeuse']['store_emails_file'] ?? (__DIR__ . '/defaults/store_emails.json');
+    static $exclCache = [];
+    if (!isset($exclCache[$file])) $exclCache[$file] = read_json_file($file, []);
+    $entries = array_merge(
+        $exclCache[$file]['excluded_stores'] ?? [],
+        $cfg['alerts']['pointeuse_excluded_stores'] ?? []
+    );
+    $name = app_norm_store_key((string)($dev['name'] ?? ''));
+    $id = strtolower(trim((string)($dev['id'] ?? '')));
+    $email = strtolower(trim((string)(app_store_email_for_pointeuse($dev, $cfg) ?? '')));
+    foreach ($entries as $entry) {
+        $e = trim((string)$entry);
+        if ($e === '') continue;
+        if ($id !== '' && $id === strtolower($e)) return true;
+        if ($email !== '' && $email === strtolower($e)) return true;
+        $en = app_norm_store_key($e);
+        if ($name !== '' && $en !== '' && $name === $en) return true;
+    }
+    return false;
 }
 
 function app_store_email_for_pointeuse(array $dev, array $cfg): ?string {
