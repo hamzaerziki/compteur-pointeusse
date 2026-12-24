@@ -57,6 +57,8 @@ $defaults = [
         'enabled' => true,
         'devices_file' => __DIR__ . '/app/data/pointeuses.json',
         'default_devices_file' => __DIR__ . '/app/defaults/pointeuses.default.json',
+        'store_emails_file' => __DIR__ . '/app/defaults/store_emails.json',
+        'store_emails_override_file' => __DIR__ . '/app/data/store_emails_overrides.json',
         'output_dir' => __DIR__ . '/app/output/pointeuse',
         'state_file' => __DIR__ . '/app/data/pointeuse_state.json',
         'connect_timeout' => 5, // seconds for port check
@@ -66,6 +68,9 @@ $defaults = [
 
     // Alerting
     'alerts' => [
+        // pointeuse DOWN/UP notifications to admin + boutique email from pointeuse.store_emails_file
+        'pointeuse_store_notify' => true,
+        'admin_email' => 'h.erziki@safari.ma',
         // send "recovered" email when device comes back online
         'notify_recovery' => true,
         // minimum minutes between repeated offline alerts for same device

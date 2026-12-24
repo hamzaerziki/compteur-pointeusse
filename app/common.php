@@ -115,3 +115,63 @@ function slugify(string $s): string {
 function state_get(array &$state, string $key, $default = null) {
     return $state[$key] ?? $default;
 }
+
+function app_norm_store_key(string $s): string {
+    $s = mb_strtolower(trim($s), 'UTF-8');
+    $s = strtr($s, ['é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','à'=>'a','â'=>'a','ä'=>'a','î'=>'i','ï'=>'i','ô'=>'o','ö'=>'o','ù'=>'u','û'=>'u','ü'=>'u','ç'=>'c','œ'=>'oe','æ'=>'ae']);
+    $s = preg_replace('/[^a-z0-9]+/', ' ', $s) ?? '';
+    $s = trim(preg_replace('/\s+/', ' ', $s) ?? '');
+    $repl = [
+        'm avenue' => 'mavenue', 'm avenu' => 'mavenue', 'm avenu' => 'mavenue', 'm/ avenue' => 'mavenue', 'm/ avenu' => 'mavenue',
+        'morocco mall' => 'moroccomall', 'morocco...' => 'moroccomall', 'morocco' => 'moroccomall', 'mmall' => 'moroccomall',
+        'mega mall' => 'megamall', 'socco alto' => 'soccoalto', 'aeria mall' => 'aeriamall', 'aeriamall' => 'aeriamall',
+        'arribat cent' => 'arribat center', 'arribat centre' => 'arribat center', 'carre eden' => 'carreeden',
+        'step in' => 'stepin', 'el jadida' => 'jadida', 'eljadida' => 'jadida', 'kenit' => 'kenitra',
+        'marjane marr' => 'marjane marrakech', 'tache' => 'tachfin', 'al mazar' => 'mazar',
+    ];
+    $s = strtr($s, $repl);
+    return trim(preg_replace('/\s+/', ' ', $s) ?? '');
+}
+
+function app_store_email_for_pointeuse(array $dev, array $cfg): ?string {
+    $file = $cfg['pointeuse']['store_emails_file'] ?? (__DIR__ . '/defaults/store_emails.json');
+    static $cache = [];
+    if (!isset($cache[$file])) $cache[$file] = read_json_file($file, []);
+    $map = $cache[$file];
+    $overrideFile = $cfg['pointeuse']['store_emails_override_file'] ?? (__DIR__ . '/data/store_emails_overrides.json');
+    if (is_file($overrideFile)) {
+        $custom = read_json_file($overrideFile, []);
+        if (is_array($custom)) {
+            if (isset($custom['device_overrides']) && is_array($custom['device_overrides'])) {
+                $map['device_overrides'] = array_merge($map['device_overrides'] ?? [], $custom['device_overrides']);
+            }
+            if (isset($custom['stores']) && is_array($custom['stores'])) {
+                $map['stores'] = array_merge($map['stores'] ?? [], $custom['stores']);
+            }
+        }
+    }
+    $overrides = $map['device_overrides'] ?? [];
+    $id = (string)($dev['id'] ?? '');
+    if ($id !== '' && array_key_exists($id, $overrides)) {
+        $v = $overrides[$id];
+        return is_string($v) && $v !== '' ? $v : null;
+    }
+    $stores = $map['stores'] ?? [];
+    $name = app_norm_store_key((string)($dev['name'] ?? ''));
+    if ($name !== '' && isset($stores[$name])) return (string)$stores[$name];
+    foreach ($stores as $storeName => $email) {
+        if (app_norm_store_key((string)$storeName) === $name) return (string)$email;
+    }
+    $tokens = $name !== '' ? explode(' ', $name) : [];
+    $best = null; $bestScore = 0;
+    foreach ($stores as $storeName => $email) {
+        $sn = app_norm_store_key((string)$storeName);
+        $st = array_filter(explode(' ', $sn), fn($t) => strlen($t) > 2);
+        if (!$st || !$tokens) continue;
+        $hit = 0;
+        foreach ($st as $t) if (in_array($t, $tokens, true)) $hit++;
+        $score = $hit / count($st);
+        if ($score > $bestScore && $score >= 0.75) { $bestScore = $score; $best = (string)$email; }
+    }
+    return $best;
+}

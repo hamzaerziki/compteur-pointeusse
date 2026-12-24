@@ -23,7 +23,7 @@ $mutatingActions = [
     'auth_setup','auth_login','auth_logout','settings_save','test_mail','run',
     'compteur_health','pointeuse_health','network_check','backup_now','prune_now','alerts_ack',
     'users_save','users_delete','roles_save','roles_delete','registry_save','registry_delete',
-    'devices_manage_save','devices_manage_delete',
+    'devices_manage_save','devices_manage_delete','store_emails_save',
 ];
 if (in_array($action, $mutatingActions, true)) {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') json_out(['ok'=>false, 'error'=>'Methode non autorisee.'], 405);
@@ -128,6 +128,7 @@ $permissionMap = [
     'roles_list'=>'manage_users', 'roles_save'=>'manage_roles', 'roles_delete'=>'manage_roles',
     'registry_list'=>'view', 'registry_save'=>'run', 'registry_delete'=>'run',
     'devices_manage_list'=>'view', 'devices_manage_save'=>'run', 'devices_manage_delete'=>'run',
+    'store_emails_list'=>'view', 'store_emails_save'=>'settings',
 ];
 $requirePermission = function(string $permission) use (&$currentUser, $needsSetup) {
     if ($needsSetup) json_out(['ok'=>false, 'error'=>'Initialisation administrateur requise.', 'needs_setup'=>true], 403);
@@ -790,6 +791,7 @@ try {
                     'ip'=>(string)($d['ip'] ?? ''),
                     'port'=>(int)($d['port'] ?? 4370),
                     'machineNo'=>(string)($d['machineNo'] ?? ''),
+                    'email'=>app_store_email_for_pointeuse($d, $cfg),
                 ];
             }
             json_out([
@@ -901,6 +903,57 @@ try {
                 db_delete_device('pointeuse', $id);
             }
             json_out(['ok'=>true,'message'=>'Appareil supprime.']);
+            break;
+        }
+
+        case 'store_emails_list': {
+            $base = read_json_file($cfg['pointeuse']['store_emails_file'] ?? (__DIR__ . '/app/defaults/store_emails.json'), []);
+            $overrides = read_json_file($cfg['pointeuse']['store_emails_override_file'] ?? (__DIR__ . '/app/data/store_emails_overrides.json'), []);
+            $devs = db_devices('pointeuse');
+            if (empty($devs)) $devs = read_json_file($cfg['pointeuse']['devices_file'], []);
+            if (empty($devs) && !empty($cfg['pointeuse']['default_devices_file'])) $devs = read_json_file($cfg['pointeuse']['default_devices_file'], []);
+            $resolved = [];
+            foreach (dedupe_pointeuse_devices($devs) as $d) {
+                $resolved[] = [
+                    'id'=>(string)($d['id'] ?? ''),
+                    'name'=>(string)($d['name'] ?? ''),
+                    'ip'=>(string)($d['ip'] ?? ''),
+                    'port'=>(int)($d['port'] ?? 4370),
+                    'email'=>app_store_email_for_pointeuse($d, $cfg),
+                ];
+            }
+            json_out([
+                'ok'=>true,
+                'stores'=>$base['stores'] ?? [],
+                'device_overrides'=>array_merge($base['device_overrides'] ?? [], $overrides['device_overrides'] ?? []),
+                'devices'=>$resolved,
+                'admin_email'=>$cfg['alerts']['admin_email'] ?? 'h.erziki@safari.ma',
+                'enabled'=>!empty($cfg['alerts']['pointeuse_store_notify']),
+            ]);
+            break;
+        }
+
+        case 'store_emails_save': {
+            $input = read_json_input();
+            $updates = $input['device_overrides'] ?? [];
+            if (!is_array($updates)) json_out(['ok'=>false,'error'=>'Donnees invalides.'], 400);
+            $path = $cfg['pointeuse']['store_emails_override_file'] ?? (__DIR__ . '/app/data/store_emails_overrides.json');
+            $current = read_json_file($path, []);
+            if (!is_array($current)) $current = [];
+            $curOverrides = is_array($current['device_overrides'] ?? null) ? $current['device_overrides'] : [];
+            foreach ($updates as $id => $email) {
+                $id = trim((string)$id);
+                $email = trim((string)$email);
+                if ($id === '') continue;
+                if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+                    json_out(['ok'=>false,'error'=>'Email invalide pour ' . $id . '.'], 400);
+                }
+                $curOverrides[$id] = $email === '' ? null : $email;
+            }
+            $current['device_overrides'] = $curOverrides;
+            if (!write_json_file($path, $current)) json_out(['ok'=>false,'error'=>'Impossible d\'ecrire la configuration des emails.'], 500);
+            app_log('[STORE-EMAILS] saved ' . count($updates) . ' overrides', $cfg['log_file'] ?? null);
+            json_out(['ok'=>true,'message'=>'Emails boutiques enregistres.']);
             break;
         }
 

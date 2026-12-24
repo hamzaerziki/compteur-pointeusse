@@ -330,7 +330,7 @@ function db_record_attendance_rows(int $runId, array $csvPaths): void {
 
 function db_record_alert(string $type, string $kind, array $items, array $mailResult, ?array $cfg = null): void {
     if ($kind !== 'summary' && empty($items)) return;
-    $recipientList = $cfg['smtp']['to'] ?? [];
+    $recipientList = $mailResult['recipients'] ?? ($cfg['smtp']['to'] ?? []);
     if (is_string($recipientList)) $recipientList = preg_split('/[\s,;]+/', $recipientList) ?: [];
     $error = $mailResult['error'] ?? null;
     $subject = '[' . strtoupper($type) . '] ' . strtoupper($kind) . ' - ' . count($items) . ' device(s)';

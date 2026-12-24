@@ -2,6 +2,7 @@
 // app/pointeuse_runner.php
 require_once __DIR__ . '/common.php';
 require_once __DIR__ . '/Mailer.php';
+require_once __DIR__ . '/PointeuseNotifier.php';
 require_once __DIR__ . '/ZKTecoClient.php';
 
 function pointeuse_check_port(string $ip, int $port, int $timeout): array {
@@ -124,19 +125,28 @@ function pointeuse_health_run(array $cfg): array {
     write_json_file($stateFile, $state);
 
     $mailer = new Mailer($cfg['smtp'] ?? []);
+    $storeNotify = !empty($cfg['alerts']['pointeuse_store_notify']);
     if ($sendAlerts && !empty($alerts)) {
-        $subject = '[POINTEUSE-HORAIRE] Hors ligne - ' . count($alerts) . ' device(s)';
-        $body = "Verification horaire des pointeuses.\n\nDate: $now\n\nHors ligne:\n";
-        foreach ($alerts as $a) $body .= "- {$a['name']} | {$a['ip']}:{$a['port']} | {$a['error']}\n";
-        $mailResults['offline'] = $mailer->send($subject, $body);
-        app_log('[POINTEUSE-HEALTH] Alert mail: ' . json_encode($mailResults['offline']), $log);
+        if ($storeNotify) {
+            $mailResults['offline'] = pointeuse_aggregate_mail_results(pointeuse_send_status_mails($mailer, $alerts, 'offline', $cfg, $log, 'POINTEUSE-HEALTH'));
+        } else {
+            $subject = '[POINTEUSE-HORAIRE] Hors ligne - ' . count($alerts) . ' device(s)';
+            $body = "Verification horaire des pointeuses.\n\nDate: $now\n\nHors ligne:\n";
+            foreach ($alerts as $a) $body .= "- {$a['name']} | {$a['ip']}:{$a['port']} | {$a['error']}\n";
+            $mailResults['offline'] = $mailer->send($subject, $body);
+            app_log('[POINTEUSE-HEALTH] Alert mail: ' . json_encode($mailResults['offline']), $log);
+        }
     }
     if ($sendAlerts && !empty($recoveries)) {
-        $subject = '[POINTEUSE-HORAIRE] Retour en ligne - ' . count($recoveries) . ' device(s)';
-        $body = "Verification horaire des pointeuses.\n\nDate: $now\n\nDe nouveau en ligne:\n";
-        foreach ($recoveries as $r) $body .= "- {$r['name']} | {$r['ip']}:{$r['port']}\n";
-        $mailResults['recovery'] = $mailer->send($subject, $body);
-        app_log('[POINTEUSE-HEALTH] Recovery mail: ' . json_encode($mailResults['recovery']), $log);
+        if ($storeNotify) {
+            $mailResults['recovery'] = pointeuse_aggregate_mail_results(pointeuse_send_status_mails($mailer, $recoveries, 'recovery', $cfg, $log, 'POINTEUSE-HEALTH'));
+        } else {
+            $subject = '[POINTEUSE-HORAIRE] Retour en ligne - ' . count($recoveries) . ' device(s)';
+            $body = "Verification horaire des pointeuses.\n\nDate: $now\n\nDe nouveau en ligne:\n";
+            foreach ($recoveries as $r) $body .= "- {$r['name']} | {$r['ip']}:{$r['port']}\n";
+            $mailResults['recovery'] = $mailer->send($subject, $body);
+            app_log('[POINTEUSE-HEALTH] Recovery mail: ' . json_encode($mailResults['recovery']), $log);
+        }
     }
     if ($sendSummary) {
         $subject = '[POINTEUSE-HORAIRE] Etat horaire - ' . count($okList) . ' OK / ' . count($koList) . ' KO';
@@ -271,24 +281,33 @@ function pointeuse_run(array $cfg): array {
     // Alerts
     $mailer = new Mailer($cfg['smtp'] ?? []);
     $mailResults = [];
+    $storeNotify = !empty($cfg['alerts']['pointeuse_store_notify']);
     if (!empty($alerts)) {
-        $subject = "[ALERTE] Pointeuse(s) hors ligne - " . count($alerts) . " device(s)";
-        $body = "Des pointeuses sont hors ligne / injoignables.\n\nDate: $now\n\n";
-        foreach ($alerts as $a) {
-            $body .= "- {$a['name']} | {$a['ip']}:{$a['port']} | {$a['error']}\n";
+        if ($storeNotify) {
+            $mailResults['offline'] = pointeuse_aggregate_mail_results(pointeuse_send_status_mails($mailer, $alerts, 'offline', $cfg, $log, 'POINTEUSE'));
+        } else {
+            $subject = "[ALERTE] Pointeuse(s) hors ligne - " . count($alerts) . " device(s)";
+            $body = "Des pointeuses sont hors ligne / injoignables.\n\nDate: $now\n\n";
+            foreach ($alerts as $a) {
+                $body .= "- {$a['name']} | {$a['ip']}:{$a['port']} | {$a['error']}\n";
+            }
+            $body .= "\nSortie: $outDir\n";
+            $mailResults['offline'] = $mailer->send($subject, $body);
+            app_log('[POINTEUSE] Alert mail offline: ' . json_encode($mailResults['offline']), $log);
         }
-        $body .= "\nSortie: $outDir\n";
-        $mailResults['offline'] = $mailer->send($subject, $body);
-        app_log('[POINTEUSE] Alert mail offline: ' . json_encode($mailResults['offline']), $log);
     }
     if (!empty($recoveries)) {
-        $subject = "[RETOUR] Pointeuse(s) de nouveau en ligne - " . count($recoveries) . " device(s)";
-        $body = "Les pointeuses suivantes sont de nouveau joignables:\n\nDate: $now\n\n";
-        foreach ($recoveries as $r) {
-            $body .= "- {$r['name']} | {$r['ip']}:{$r['port']}\n";
+        if ($storeNotify) {
+            $mailResults['recovery'] = pointeuse_aggregate_mail_results(pointeuse_send_status_mails($mailer, $recoveries, 'recovery', $cfg, $log, 'POINTEUSE'));
+        } else {
+            $subject = "[RETOUR] Pointeuse(s) de nouveau en ligne - " . count($recoveries) . " device(s)";
+            $body = "Les pointeuses suivantes sont de nouveau joignables:\n\nDate: $now\n\n";
+            foreach ($recoveries as $r) {
+                $body .= "- {$r['name']} | {$r['ip']}:{$r['port']}\n";
+            }
+            $mailResults['recovery'] = $mailer->send($subject, $body);
+            app_log('[POINTEUSE] Recovery mail: ' . json_encode($mailResults['recovery']), $log);
         }
-        $mailResults['recovery'] = $mailer->send($subject, $body);
-        app_log('[POINTEUSE] Recovery mail: ' . json_encode($mailResults['recovery']), $log);
     }
 
     $run['alerts_sent'] = $alerts;

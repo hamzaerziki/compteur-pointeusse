@@ -1280,8 +1280,34 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
   const [draft, setDraft] = useState({ type:'compteur', code:'', name:'', ip:'', port:80, machineNo:'' })
   const [busy, setBusy] = useState(false)
   const [probe, setProbe] = useState(null)
+  const [emailMap, setEmailMap] = useState(null)
+  const [emailDraft, setEmailDraft] = useState({})
+  const [savingEmails, setSavingEmails] = useState(false)
 
   const rows = tab === 'compteur' ? (data?.compteurs || []) : (data?.pointeuses || [])
+
+  async function loadStoreEmails() {
+    try {
+      const d = await api.storeEmailsList()
+      setEmailMap(d)
+      const next = {}
+      for (const x of (d.devices || [])) next[x.id] = x.email || ''
+      setEmailDraft(next)
+    } catch (err) { onError(err.message) }
+  }
+  useEffect(() => { if (tab === 'pointeuse') loadStoreEmails() }, [tab])
+  async function saveStoreEmails(e) {
+    e.preventDefault()
+    setSavingEmails(true)
+    try {
+      const overrides = {}
+      for (const x of (emailMap?.devices || [])) overrides[x.id] = emailDraft[x.id] || ''
+      const d = await api.storeEmailsSave({ device_overrides: overrides })
+      onNotice(d.message || 'Emails boutiques enregistres.')
+      await loadStoreEmails()
+      await onReload()
+    } catch (err) { onError(err.message) } finally { setSavingEmails(false) }
+  }
 
   function switchTab(t) {
     setTab(t); setProbe(null)
@@ -1333,7 +1359,7 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
         </div>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>{tab==='compteur'?'Code':'ID'}</th><th>Nom / Boutique</th><th>IP</th><th>Port</th><th>Origine</th>{canEdit ? <th>Actions</th> : null}</tr></thead>
+            <thead><tr><th>{tab==='compteur'?'Code':'ID'}</th><th>Nom / Boutique</th><th>IP</th><th>Port</th>{tab==='pointeuse' ? <th>Email boutique</th> : null}<th>Origine</th>{canEdit ? <th>Actions</th> : null}</tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={tab==='compteur' ? r.code : (r.id || r.ip + ':' + r.port)}>
@@ -1341,6 +1367,7 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
                   <td className="cell-name">{fmt(r.name)}</td>
                   <td className="cell-ip">{fmt(r.ip)}</td>
                   <td className="mono">{r.port}</td>
+                  {tab==='pointeuse' ? <td className="small">{r.email ? <span className="pill pill-ok">{r.email}</span> : <span className="pill pill-na">Non relie</span>}</td> : null}
                   <td className="small muted">{fmt(r.source || 'fichier')}</td>
                   {canEdit ? <td className="toolbar">
                     <button className="btn btn-ghost btn-sm" onClick={()=>edit(r)}>Modifier</button>
@@ -1352,6 +1379,30 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
           </table>
         </div>
       </Panel>
+
+      {tab === 'pointeuse' && emailMap ? <Panel title="Notifications pointeuses : email par boutique" desc={`Quand une pointeuse passe hors ligne, un mail part a ${fmt(emailMap.admin_email, 'h.erziki@safari.ma')} et a l'email de la boutique. Quand elle revient en ligne, un message de confirmation ("Merci, la pointeuse fonctionne et est connectee") est envoye a la boutique et a l'administrateur. Seules les pointeuses sont concernees, pas les compteurs.`}
+        action={<button className="btn btn-secondary btn-sm" onClick={loadStoreEmails}><Icon name="refresh" size={16} /> Rafraichir</button>}>
+        {!emailMap.enabled ? <p className="small muted">Notifications par boutique desactivees dans les parametres.</p> : null}
+        <form onSubmit={saveStoreEmails}>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Pointeuse</th><th>IP:Port</th><th>Email boutique</th></tr></thead>
+              <tbody>
+                {(emailMap.devices || []).map(x => (
+                  <tr key={x.id}>
+                    <td className="cell-name">{fmt(x.name)}</td>
+                    <td className="mono small">{fmt(x.ip)}:{x.port}</td>
+                    <td><input className="input" type="email" value={emailDraft[x.id] ?? ''} onChange={e=>setEmailDraft({...emailDraft,[x.id]:e.target.value})} placeholder="boutique@safari.ma" style={{minWidth:240}} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {canEdit ? <div className="toolbar" style={{marginTop:14}}>
+            <button className="btn btn-primary" disabled={savingEmails}>{savingEmails ? <Spinner /> : <Icon name="check" size={16} />} Enregistrer les emails boutiques</button>
+          </div> : null}
+        </form>
+      </Panel> : null}
 
       {canEdit ? <Panel title={draft.code || draft.id ? 'Modifier un appareil' : 'Ajouter un appareil'} desc="Le bouton Enregistrer teste aussi l'ouverture du port (TCP) et affiche le resultat.">
         <form onSubmit={save} className="form-grid">
