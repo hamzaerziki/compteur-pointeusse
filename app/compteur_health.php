@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/common.php';
 require_once __DIR__ . '/Mailer.php';
+require_once __DIR__ . '/PointeuseMailTemplate.php';
 
 function compteur_health_run(array $cfg): array {
     $h = $cfg['hourly_check'] ?? [];
@@ -126,26 +127,30 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
     write_json_file($stateFile, $state);
 
     $mailer = new Mailer($cfg['smtp'] ?? []);
+    $mapCompteur = function($items) {
+        return array_map(function($x) {
+            return [
+                'name'=>(string)($x['boutiqueName'] ?? $x['boutiqueCode'] ?? ''),
+                'ip'=>$x['ip'] ?? '', 'port'=>$x['port'] ?? 80,
+                'error'=>$x['error'] ?? null, 'ok'=>!empty($x['ok']),
+            ];
+        }, $items);
+    };
     if ($sendAlerts && !empty($alerts)) {
-        $subject = '[COMPTEUR-HORAIRE] Hors ligne - ' . count($alerts) . ' device(s)';
-        $body = "Verification horaire des compteurs.\n\nDate: $now\n\nHors ligne:\n";
-        foreach ($alerts as $a) $body .= "- {$a['boutiqueCode']} | {$a['boutiqueName']} | {$a['ip']}\n";
-        $mailResults['offline'] = $mailer->send($subject, $body);
+        $tpl = monitor_mail_batch('offline', $mapCompteur($alerts), $cfg, $now, 'COMPTEUR', 80);
+        $mailResults['offline'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text']);
         app_log('[COMPTEUR-HEALTH] Alert mail: ' . json_encode($mailResults['offline']), $log);
     }
     if ($sendAlerts && !empty($recoveries)) {
-        $subject = '[COMPTEUR-HORAIRE] Retour en ligne - ' . count($recoveries) . ' device(s)';
-        $body = "Verification horaire des compteurs.\n\nDate: $now\n\nDe nouveau en ligne:\n";
-        foreach ($recoveries as $r) $body .= "- {$r['boutiqueCode']} | {$r['boutiqueName']} | {$r['ip']}\n";
-        $mailResults['recovery'] = $mailer->send($subject, $body);
+        $tpl = monitor_mail_batch('recovery', $mapCompteur($recoveries), $cfg, $now, 'COMPTEUR', 80);
+        $mailResults['recovery'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text']);
         app_log('[COMPTEUR-HEALTH] Recovery mail: ' . json_encode($mailResults['recovery']), $log);
     }
     if ($sendSummary) {
-        $subject = '[COMPTEUR-HORAIRE] Etat horaire - ' . count($okList) . ' OK / ' . count($koList) . ' KO';
-        $body = "Verification horaire des compteurs.\n\nDate: $now\nOK: " . count($okList) . "\nKO: " . count($koList) . "\n\n";
-        foreach ($okList as $o) $body .= "- OK | {$o['boutiqueCode']} | {$o['boutiqueName']} | {$o['ip']} | port={$o['port']} | ping=" . ($o['ping_ms'] ?? '-') . "ms\n";
-        foreach ($koList as $k) $body .= "- KO | {$k['boutiqueCode']} | {$k['boutiqueName']} | {$k['ip']}\n";
-        $mailResults['summary'] = $mailer->send($subject, $body);
+        $all = array_merge($mapCompteur($okList), $mapCompteur($koList));
+        $tpl = monitor_mail_batch('summary', $all, $cfg, $now, 'COMPTEUR', 80);
+        $tpl['subject'] = '[COMPTEUR-HORAIRE] Etat horaire - ' . count($okList) . ' OK / ' . count($koList) . ' KO';
+        $mailResults['summary'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text']);
         app_log('[COMPTEUR-HEALTH] Summary mail: ' . json_encode($mailResults['summary']), $log);
     }
 

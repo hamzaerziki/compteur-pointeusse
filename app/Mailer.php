@@ -5,6 +5,29 @@ class Mailer {
     public function __construct(array $smtpCfg) { $this->cfg = $smtpCfg; }
 
     public function send(string $subject, string $body, ?array $to = null): array {
+        return $this->deliver($subject, $body, [
+            'Content-Type: text/plain; charset=UTF-8',
+            'Content-Transfer-Encoding: 8bit',
+        ], $to);
+    }
+
+    public function sendHtml(string $subject, string $html, string $plain, ?array $to = null): array {
+        $boundary = '----=_Part_' . bin2hex(random_bytes(8));
+        $body = "--{$boundary}\r\n"
+            . "Content-Type: text/plain; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            . $this->normalizeBody($plain) . "\r\n"
+            . "--{$boundary}\r\n"
+            . "Content-Type: text/html; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: 8bit\r\n\r\n"
+            . $this->normalizeBody($html) . "\r\n"
+            . "--{$boundary}--";
+        return $this->deliver($subject, $body, [
+            'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
+        ], $to);
+    }
+
+    private function deliver(string $subject, string $body, array $contentHeaders, ?array $to): array {
         $to = $to ?? ($this->cfg['to'] ?? []);
         if (empty($to)) return ['ok' => false, 'error' => 'No recipients configured'];
         $host = $this->cfg['host'] ?? '';
@@ -66,8 +89,7 @@ class Mailer {
             $headers[] = "Subject: " . $this->encodeHeader($subject);
             $headers[] = "Date: " . date('r');
             $headers[] = "MIME-Version: 1.0";
-            $headers[] = "Content-Type: text/plain; charset=UTF-8";
-            $headers[] = "Content-Transfer-Encoding: 8bit";
+            foreach ($contentHeaders as $h) $headers[] = $h;
             $headers[] = "X-Mailer: CompteurPointeuseMonitor";
             $msg = implode("\r\n", $headers) . "\r\n\r\n" . $this->normalizeBody($body);
             // dot-stuffing

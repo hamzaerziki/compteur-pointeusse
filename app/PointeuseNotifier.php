@@ -2,6 +2,7 @@
 // app/PointeuseNotifier.php
 require_once __DIR__ . '/common.php';
 require_once __DIR__ . '/Mailer.php';
+require_once __DIR__ . '/PointeuseMailTemplate.php';
 
 function pointeuse_notify_recipients(array $dev, array $cfg): array {
     $admin = trim((string)($cfg['alerts']['admin_email'] ?? 'h.erziki@safari.ma'));
@@ -26,25 +27,9 @@ function pointeuse_send_status_mail(Mailer $mailer, array $dev, string $kind, ar
     $excluded = app_pointeuse_is_excluded($dev, $cfg);
     $storeEmail = $excluded ? null : app_store_email_for_pointeuse($dev, $cfg);
     $recipients = pointeuse_notify_recipients($dev, $cfg);
-    $now = date('Y-m-d H:i:s');
     $detail = trim((string)($error ?? $dev['error'] ?? ''));
-    $info = "Pointeuse: {$name}\nAdresse: {$ip}:{$port}" . ($machineNo !== '' ? "\nN° machine: {$machineNo}" : '') . "\nDate: {$now}";
-
-    if ($kind === 'recovery') {
-        $subject = '[POINTEUSE EN LIGNE] ' . $name . ' - reconnectee';
-        $body = "Bonjour,\n\nMerci ! La pointeuse {$name} ({$ip}:{$port}) fonctionne de nouveau et est connectee.\n\n"
-            . $info . "\n\nCordialement,\nMonitoring Compteurs/Pointeuses";
-    } else {
-        $subject = '[POINTEUSE HORS LIGNE] ' . $name . ' - ' . $ip . ':' . $port;
-        $body = "Bonjour,\n\n"
-            . "Alerte : votre pointeuse {$name} ({$ip}:{$port}) est hors ligne / non connectee."
-            . ($detail !== '' ? "\nDetail technique: {$detail}" : '')
-            . "\n\nMerci de verifier que le cable d'alimentation est branche et que le cable Ethernet (RJ45) est bien connecte a la pointeuse et au switch."
-            . "\nL'equipe informatique est egalement informee.\n\n"
-            . $info . "\n\nCordialement,\nMonitoring Compteurs/Pointeuses";
-    }
-
-    $result = $mailer->send($subject, $body, $recipients);
+    $tpl = $kind === 'recovery' ? pointeuse_mail_recovery($dev, $cfg) : pointeuse_mail_offline($dev, $cfg, $detail);
+    $result = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text'], $recipients);
     $result['recipients'] = $recipients;
     $result['store_email'] = $storeEmail;
     $result['device'] = $name;

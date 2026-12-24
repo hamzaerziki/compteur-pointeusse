@@ -31,7 +31,7 @@ if (in_array($action, $mutatingActions, true)) {
     $token = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
     $expected = auth_csrf_token();
     if ($token === '' || $expected === '' || !hash_equals($expected, $token)) {
-        json_out(['ok'=>false, 'error'=>'Jeton de securite invalide.'], 403);
+        json_out(['ok'=>false, 'error'=>'Jeton de securite invalide.', 'csrf_token'=>$expected], 403);
     }
 }
 
@@ -167,6 +167,7 @@ try {
             $input = read_json_input();
             $result = auth_setup((string)($input['username'] ?? ''), (string)($input['name'] ?? ''), (string)($input['password'] ?? ''));
             if (empty($result['ok'])) json_out($result, 400);
+            $result['csrf_token'] = auth_csrf_token();
             json_out($result);
             break;
         }
@@ -175,6 +176,7 @@ try {
             $input = read_json_input();
             $result = auth_login((string)($input['username'] ?? ''), (string)($input['password'] ?? ''));
             if (empty($result['ok'])) json_out($result, 401);
+            $result['csrf_token'] = auth_csrf_token();
             json_out($result);
             break;
         }

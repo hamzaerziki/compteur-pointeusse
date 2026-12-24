@@ -2,6 +2,7 @@
 // app/compteur_runner.php
 require_once __DIR__ . '/common.php';
 require_once __DIR__ . '/Mailer.php';
+require_once __DIR__ . '/PointeuseMailTemplate.php';
 
 function compteur_resolve_period(array $cfg, array $options = []): array {
     $tzName = $cfg['timezone'] ?? 'Africa/Casablanca';
@@ -243,24 +244,23 @@ function compteur_run(array $cfg, array $options = []): array {
     // Send alerts
     $mailer = new Mailer($cfg['smtp'] ?? []);
     $mailResults = [];
+    $mapCompteur = function($items) {
+        return array_map(function($x) {
+            return [
+                'name'=>(string)($x['boutiqueName'] ?? $x['boutiqueCode'] ?? ''),
+                'ip'=>$x['ip'] ?? '', 'port'=>$x['port'] ?? 80,
+                'error'=>$x['error'] ?? null, 'ok'=>!empty($x['ok']),
+            ];
+        }, $items);
+    };
     if (!empty($alerts)) {
-        $subject = "[ALERTE] Compteur(s) hors ligne - " . count($alerts) . " device(s)";
-        $body = "Des compteurs sont hors ligne / injoignables lors de l'extraction.\n\n";
-        $body .= "Date: $now\nPeriode: " . urldecode($startStr) . " -> " . urldecode($endStr) . "\n\n";
-        foreach ($alerts as $a) {
-            $body .= "- {$a['boutiqueCode']} | {$a['boutiqueName']} | {$a['ip']}\n";
-        }
-        $body .= "\nFichier KO: $koFilePath\nSortie: $outDir\n";
-        $mailResults['offline'] = $mailer->send($subject, $body);
+        $tpl = monitor_mail_batch('offline', $mapCompteur($alerts), $cfg, $now, 'COMPTEUR', 80);
+        $mailResults['offline'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text']);
         app_log('[COMPTEUR] Alert mail offline: ' . json_encode($mailResults['offline']), $log);
     }
     if (!empty($recoveries)) {
-        $subject = "[RETOUR] Compteur(s) de nouveau en ligne - " . count($recoveries) . " device(s)";
-        $body = "Les compteurs suivants sont de nouveau joignables:\n\nDate: $now\n\n";
-        foreach ($recoveries as $r) {
-            $body .= "- {$r['boutiqueCode']} | {$r['boutiqueName']} | {$r['ip']}\n";
-        }
-        $mailResults['recovery'] = $mailer->send($subject, $body);
+        $tpl = monitor_mail_batch('recovery', $mapCompteur($recoveries), $cfg, $now, 'COMPTEUR', 80);
+        $mailResults['recovery'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text']);
         app_log('[COMPTEUR] Recovery mail: ' . json_encode($mailResults['recovery']), $log);
     }
 
