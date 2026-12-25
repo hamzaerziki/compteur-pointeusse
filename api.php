@@ -91,6 +91,17 @@ function api_check_new_pointeuse(array $dev, array $cfg): array {
     }
 }
 
+function api_check_new_compteur(string $code, string $ipPort, array $cfg): array {
+    try {
+        $key = strtoupper($code) . '|' . $ipPort;
+        $quickCfg = $cfg;
+        $quickCfg['hourly_check']['connect_timeout'] = min(3, (int)($cfg['hourly_check']['connect_timeout'] ?? ($cfg['compteur']['connect_timeout'] ?? 3)));
+        return compteur_health_run($quickCfg, $key);
+    } catch (Throwable $e) {
+        return ['error'=>$e->getMessage()];
+    }
+}
+
 function output_month_label(string $month): string {
     $names = ['Janvier','Fevrier','Mars','Avril','Mai','Juin','Juillet','Aout','Septembre','Octobre','Novembre','Decembre'];
     $parts = explode('-', $month);
@@ -752,7 +763,8 @@ try {
                     'payload'=>$custom[$code],
                     'source'=>'registry_save',
                 ]);
-                json_out(['ok'=>true,'item'=>$item,'message'=>'Compteur ajoute. Ajoutez le fichier de definition dans variables.php si necessaire.','custom_file'=>$codesPath,'variables_file'=>$varsPath]);
+                $check = api_check_new_compteur($code, trim($item['ip']), $cfg);
+                json_out(['ok'=>true,'item'=>$item,'check'=>['status'=>!empty($check['ok']) ? 'ok' : (!empty($check['ko']) ? 'ko' : null),'alerts_sent'=>count($check['alerts_sent'] ?? [])],'message'=>'Compteur ajoute et teste (TCP).','custom_file'=>$codesPath,'variables_file'=>$varsPath]);
             }
             json_out(['ok'=>true,'item'=>$item]);
             break;
@@ -786,16 +798,22 @@ try {
             }
             $boutiques = merge_custom_compteurs($Compteurs ?? [], $cfg);
             $defaultPort = (int)($c['port'] ?? 80);
+            $healthStates = db_device_states('compteur');
             $compteurs = [];
             foreach ($boutiques as $code => $data) {
                 $ip = trim((string)(is_array($data['ip'] ?? null) ? implode(' / ', $data['ip']) : ($data['ip'] ?? '')));
                 [$host, $port] = compteur_target_host(explode(' / ', $ip)[0], $defaultPort);
+                $firstIp = trim(explode(' / ', $ip)[0]);
+                $hs = $healthStates[(string)$code . '|' . $firstIp] ?? [];
                 $compteurs[] = [
                     'code'=>(string)$code,
                     'name'=>(string)($data['nom_boutique'] ?? $code),
                     'ip'=>$host,
                     'port'=>$port,
                     'source'=>!empty($data['source']) ? $data['source'] : 'variables.php',
+                    'status'=>$hs['status'] ?? null,
+                    'last_error'=>$hs['last_error'] ?? null,
+                    'last_check_at'=>$hs['last_check_at'] ?? null,
                 ];
             }
             usort($compteurs, fn($a, $b) => strcasecmp($a['name'] . $a['code'], $b['name'] . $b['code']));
@@ -874,6 +892,13 @@ try {
                     'payload'=>$custom[$code], 'source'=>'devices_manage',
                 ]);
                 $saved = ['type'=>$type, 'code'=>$code, 'name'=>$name, 'ip'=>$host, 'port'=>$port, 'source'=>'ui'];
+                $check = api_check_new_compteur($code, $host . ':' . $port, $cfg);
+                $saved['check'] = [
+                    'status'=>!empty($check['ok']) ? 'ok' : (!empty($check['ko']) ? 'ko' : null),
+                    'alerts_sent'=>count($check['alerts_sent'] ?? []),
+                    'recoveries_sent'=>count($check['recoveries_sent'] ?? []),
+                    'mail_results'=>$check['mail_results'] ?? [],
+                ];
             } else {
                 $devPath = $cfg['pointeuse']['devices_file'];
                 $devs = read_json_file($devPath, []);
@@ -904,8 +929,8 @@ try {
                     'mail_results'=>$check['mail_results'] ?? [],
                 ];
             }
-            $extraMsg = ($type === 'pointeuse' && !empty($saved['check']['status']))
-                ? ' Statut immediat: ' . strtoupper($saved['check']['status']) . '.'
+            $extraMsg = !empty($saved['check']['status'])
+                ? ' Statut immediat: ' . strtoupper($saved['check']['status']) . ($saved['check']['alerts_sent'] ? ' (alerte email envoyee)' : '') . '.'
                 : '';
             json_out(['ok'=>true,'item'=>$saved,'probe'=>$probe,'message'=>'Appareil enregistre. Test port ' . $host . ':' . $port . ' : ' . ($probe['ok'] ? 'OUVERT (' . $probe['ms'] . ' ms)' : 'FERME') . $extraMsg]);
             break;

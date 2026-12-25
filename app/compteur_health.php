@@ -3,7 +3,7 @@ require_once __DIR__ . '/common.php';
 require_once __DIR__ . '/Mailer.php';
 require_once __DIR__ . '/PointeuseMailTemplate.php';
 
-function compteur_health_run(array $cfg): array {
+function compteur_health_run(array $cfg, ?string $onlyKey = null): array {
     $h = $cfg['hourly_check'] ?? [];
     $c = $cfg['compteur'] ?? [];
     $log = $cfg['log_file'] ?? (__DIR__ . '/logs/app.log');
@@ -45,6 +45,7 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
             $ip = trim((string)$ip);
             if ($ip === '') continue;
             $key = $boutiqueCode . '|' . $ip;
+            if ($onlyKey !== null && $key !== $onlyKey) continue;
 
             [$host, $port] = compteur_target_host($ip, $defaultPort);
             $check = app_port_probe($host, $port, $timeout);
@@ -117,11 +118,13 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
         'recoveries_sent'=>$recoveries,
         'alerts_suppressed'=>count($suppressed),
     ];
-    $state['last_run_at'] = $now;
-    $state['last_summary'] = $summary;
-    $runs = $state['runs'] ?? [];
-    array_unshift($runs, ['run_at'=>$now, 'ok'=>count($okList), 'ko'=>count($koList)]);
-    $state['runs'] = array_slice($runs, 0, 168);
+    if ($onlyKey === null) {
+        $state['last_run_at'] = $now;
+        $state['last_summary'] = $summary;
+        $runs = $state['runs'] ?? [];
+        array_unshift($runs, ['run_at'=>$now, 'ok'=>count($okList), 'ko'=>count($koList)]);
+        $state['runs'] = array_slice($runs, 0, 168);
+    }
     write_json_file($stateFile, $state);
 
     $mailer = new Mailer($cfg['smtp'] ?? []);
@@ -153,7 +156,11 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
     }
 
     $summary['mail_results'] = $mailResults;
-    $runId = db_record_run('compteur_health', $summary, $cfg);
+    if ($onlyKey === null) {
+        $state['last_summary'] = $summary;
+        write_json_file($stateFile, $state);
+        $runId = db_record_run('compteur_health', $summary, $cfg);
+    }
     db_record_states('compteur', $devicesState);
     db_record_mail_results('compteur_health', $alerts, $recoveries, $mailResults, $cfg);
     return $summary;

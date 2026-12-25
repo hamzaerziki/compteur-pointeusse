@@ -1376,7 +1376,7 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
         </div>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>{tab==='compteur'?'Code':'ID'}</th><th>Nom / Boutique</th><th>IP</th><th>Port</th>{tab==='pointeuse' ? <th>Email boutique</th> : null}{tab==='pointeuse' ? <th>Heure pointeuse</th> : null}<th>Origine</th>{canEdit ? <th>Actions</th> : null}</tr></thead>
+            <thead><tr><th>{tab==='compteur'?'Code':'ID'}</th><th>Nom / Boutique</th><th>IP</th><th>Port</th><th>Statut</th>{tab==='pointeuse' ? <th>Email boutique</th> : null}{tab==='pointeuse' ? <th>Heure pointeuse</th> : null}<th>Origine</th>{canEdit ? <th>Actions</th> : null}</tr></thead>
             <tbody>
               {rows.map(r => (
                 <tr key={tab==='compteur' ? r.code : (r.id || r.ip + ':' + r.port)}>
@@ -1384,6 +1384,7 @@ function DeviceManager({ data, onReload, canEdit, onNotice, onError }) {
                   <td className="cell-name">{fmt(r.name)}</td>
                   <td className="cell-ip">{fmt(r.ip)}</td>
                   <td className="mono">{r.port}</td>
+                  <td className="small">{(() => { if (r.status === 'ok') return <span className="pill pill-ok">En ligne</span>; if (r.status === 'ko') return <span className="pill pill-ko" title={fmt(r.last_error)}>Hors ligne{r.last_error ? ' (' + fmt(r.last_error) + ')' : ''}</span>; return <span className="pill pill-na">En attente de controle</span>; })()}</td>
                   {tab==='pointeuse' ? <td className="small">{r.excluded ? <span className="pill pill-na">Exclu (pas de mail boutique)</span> : (r.email ? <span className="pill pill-ok">{r.email}</span> : <span className="pill pill-na">Non relie</span>)}</td> : null}
                   {tab==='pointeuse' ? <td className="small">{(() => { if (r.status === 'ko') return <span className="pill pill-ko" title={fmt(r.last_error)}>Hors ligne{r.last_error ? ' (' + fmt(r.last_error) + ')' : ''}</span>; const t = tsInfo(r); if (!t || !t.device_time) return <span className="pill pill-na">{r.status === 'ok' ? 'En ligne (heure non lue)' : 'En attente de controle'}</span>; const d = t.drift_seconds; const ok = d !== null && Math.abs(d) <= (timeSync?.settings?.max_drift_seconds || 60); return <span className={`pill ${ok ? 'pill-ok' : 'pill-ko'}`} title={fmt(t.error)}>{fmt(t.device_time)} ({d === null ? '?' : (d > 0 ? '+' : '') + d + 's'})</span> })()}</td> : null}
                   <td className="small muted">{fmt(r.source || 'fichier')}</td>
