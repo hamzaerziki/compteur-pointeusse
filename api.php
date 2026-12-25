@@ -77,18 +77,7 @@ function tail_lines($file, $n=200){
 }
 
 function dedupe_pointeuse_devices($devices): array {
-    $out = [];
-    $seen = [];
-    foreach ((array)$devices as $dev) {
-        $ip = trim((string)($dev['ip'] ?? ''));
-        $port = (int)($dev['port'] ?? 4370);
-        $machineNo = trim((string)($dev['machineNo'] ?? ''));
-        $key = $ip . ':' . $port . '|' . $machineNo;
-        if (isset($seen[$key])) continue;
-        $seen[$key] = true;
-        $out[] = $dev;
-    }
-    return $out;
+    return app_dedupe_pointeuse_devices((array)$devices);
 }
 
 function output_month_label(string $month): string {

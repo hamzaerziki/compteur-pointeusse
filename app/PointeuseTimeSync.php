@@ -32,7 +32,7 @@ function pointeuse_time_sync_devices(array $cfg): array {
         $key = trim((string)($dev['ip'] ?? '')) . ':' . (int)($dev['port'] ?? 4370) . '|' . trim((string)($dev['machineNo'] ?? ''));
         if (!isset($unique[$key])) $unique[$key] = $dev;
     }
-    return array_values($unique);
+    return app_dedupe_pointeuse_devices(array_values($unique));
 }
 
 function pointeuse_time_sync_one(array $dev, array $cfg, bool $force = false, ?array &$state = null, ?string $stateFile = null): array {

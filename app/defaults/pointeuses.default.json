@@ -182,13 +182,6 @@
     "machineNo": "131"
   },
   {
-    "id": "p_28_133",
-    "name": "STEPIN SOCCO ALTO",
-    "ip": "102.50.255.191",
-    "port": 4370,
-    "machineNo": "133"
-  },
-  {
     "id": "p_29_134",
     "name": "LONGCHAMP M/ AVENUE",
     "ip": "41.250.168.102",
@@ -234,13 +227,6 @@
     "id": "p_35_137",
     "name": "M AVENU",
     "ip": "192.168.1.201",
-    "port": 4370,
-    "machineNo": "137"
-  },
-  {
-    "id": "p_36_137",
-    "name": "LACOSTE ARRIBAT CENT",
-    "ip": "192.168.36.200",
     "port": 4370,
     "machineNo": "137"
   },

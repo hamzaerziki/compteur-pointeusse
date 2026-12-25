@@ -220,6 +220,25 @@ function alerts_should_send_recovery(array $prev, array $cfg): bool {
     return ($prev['status'] ?? null) === 'ko' && !empty($prev['alerted']);
 }
 
+function app_dedupe_pointeuse_devices(array $devices): array {
+    $out = [];
+    $seen = [];
+    foreach ($devices as $dev) {
+        if (!is_array($dev)) continue;
+        $name = app_norm_store_key((string)($dev['name'] ?? ''));
+        $addr = trim((string)($dev['ip'] ?? '')) . ':' . (int)($dev['port'] ?? 4370) . '|' . trim((string)($dev['machineNo'] ?? ''));
+        $keys = array_filter([$name !== '' ? 'name:' . $name : '', $addr !== '|0' ? 'addr:' . $addr : '']);
+        $dup = false;
+        foreach ($keys as $k) {
+            if (isset($seen[$k])) { $dup = true; break; }
+        }
+        if ($dup) continue;
+        foreach ($keys as $k) $seen[$k] = true;
+        $out[] = $dev;
+    }
+    return $out;
+}
+
 function alerts_merge_shared_flags(string $type, array &$devicesState): void {
     try {
         foreach (db_device_states($type) as $key => $shared) {

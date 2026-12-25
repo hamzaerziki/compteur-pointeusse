@@ -30,6 +30,12 @@ function pointeuse_health_run(array $cfg): array {
         app_log('[POINTEUSE-HEALTH] no devices configured in ' . ($p['devices_file'] ?? ''), $log);
         return ['ok'=>false,'error'=>'No devices configured','devices'=>[]];
     }
+    $deduped = app_dedupe_pointeuse_devices($devices);
+    if (count($deduped) !== count($devices)) {
+        @write_json_file($p['devices_file'], $deduped);
+        app_log('[POINTEUSE-HEALTH] removed ' . (count($devices) - count($deduped)) . ' duplicate device(s)', $log);
+    }
+    $devices = $deduped;
 
     $unique = [];
     foreach ($devices as $dev) {
@@ -185,9 +191,15 @@ function pointeuse_run(array $cfg): array {
         if (!empty($devices)) { @write_json_file($p['devices_file'], $devices); app_log('[POINTEUSE] loaded default devices from ' . $p['default_devices_file'], $log); }
     }
     if (empty($devices)) {
-        app_log('[POINTEUSE] no devices configured in ' . $p['devices_file'], $log);
+        app_log('[POINTEUSE] no devices configured in ' . ($p['devices_file'] ?? ''), $log);
         return ['ok'=>false,'error'=>'No devices configured','devices'=>[]];
     }
+    $deduped = app_dedupe_pointeuse_devices($devices);
+    if (count($deduped) !== count($devices)) {
+        @write_json_file($p['devices_file'], $deduped);
+        app_log('[POINTEUSE] removed ' . (count($devices) - count($deduped)) . ' duplicate device(s)', $log);
+    }
+    $devices = $deduped;
 
     $state = read_json_file($p['state_file'], ['devices' => [], 'runs' => []]);
     $devicesState = &$state['devices'];
