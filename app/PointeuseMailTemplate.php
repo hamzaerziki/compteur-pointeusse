@@ -1,59 +1,52 @@
 <?php
 // app/PointeuseMailTemplate.php
-// Designed HTML + plain-text templates for pointeuse alert emails.
+// Clean structured notification emails (title, greeting, labeled lines, signature).
 
 function pointeuse_mail_e($v): string {
     return htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-function pointeuse_mail_shell(string $icon, string $heading, string $accent, string $softBg, string $border, string $contentHtml, array $cfg): string {
-    $brand = pointeuse_mail_e($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs / Pointeuses');
-    $date = date('d/m/Y H:i:s');
-    return '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . pointeuse_mail_e($heading) . '</title></head>'
-        . '<body style="margin:0;padding:0;background:#eef2f7;font-family:Segoe UI,Arial,Helvetica,sans-serif;color:#1e293b;">'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f7;padding:28px 12px;">'
-        . '<tr><td align="center">'
-        . '<table role="presentation" width="620" cellpadding="0" cellspacing="0" style="width:100%;max-width:620px;background:#ffffff;border-radius:14px;overflow:hidden;box-shadow:0 8px 28px rgba(15,23,42,.10);">'
-        . '<tr><td style="background:#0f172a;padding:20px 28px;border-bottom:4px solid ' . $accent . ';">'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-        . '<td style="color:#f8fafc;font-size:16px;font-weight:700;letter-spacing:.2px;">&#128202; ' . $brand . '</td>'
-        . '<td align="right" style="color:#94a3b8;font-size:12px;">' . $date . '</td>'
-        . '</tr></table></td></tr>'
-        . '<tr><td style="padding:28px 28px 10px;">'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' . $softBg . ';border:1px solid ' . $border . ';border-left:6px solid ' . $accent . ';border-radius:10px;">'
-        . '<tr><td style="padding:20px 22px;">'
-        . '<div style="font-size:28px;line-height:1;margin-bottom:10px;">' . $icon . '</div>'
-        . '<div style="color:' . $accent . ';font-size:20px;font-weight:800;letter-spacing:.2px;">' . pointeuse_mail_e($heading) . '</div>'
-        . '</td></tr></table></td></tr>'
-        . '<tr><td style="padding:10px 28px 26px;font-size:15px;line-height:1.65;color:#334155;">' . $contentHtml . '</td></tr>'
-        . '<tr><td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 28px;color:#64748b;font-size:12px;line-height:1.5;">'
-        . 'Message automatique du syst&egrave;me de supervision &middot; ' . $brand . '<br>'
-        . 'En cas de question, r&eacute;pondez &agrave; cet e-mail ou contactez l&rsquo;&eacute;quipe informatique.'
-        . '</td></tr>'
-        . '</table></td></tr></table></body></html>';
+function pointeuse_mail_admin_name(array $cfg): string {
+    $name = trim((string)($cfg['alerts']['admin_name'] ?? ''));
+    if ($name !== '') return strtoupper($name);
+    $email = trim((string)($cfg['alerts']['admin_email'] ?? 'h.erziki@safari.ma'));
+    $local = explode('@', $email)[0] ?? 'HAMZA ERZIKI';
+    return strtoupper(str_replace(['.', '_', '-'], ' ', $local));
 }
 
-function pointeuse_mail_info_table(array $dev, array $cfg): string {
-    $ip = pointeuse_mail_e($dev['ip'] ?? '');
-    $port = pointeuse_mail_e($dev['port'] ?? 4370);
-    $machine = pointeuse_mail_e($dev['machineNo'] ?? '');
-    $name = pointeuse_mail_e($dev['name'] ?? '');
-    $rows = [
-        ['Pointeuse', $name],
-        ['Adresse', $ip . ':' . $port],
-        ['N&deg; machine', $machine !== '' ? $machine : '—'],
-        ['Heure du serveur', date('d/m/Y H:i:s')],
-        ['Boutique / destinataire', pointeuse_mail_e($cfg['alerts']['admin_email'] ?? 'h.erziki@safari.ma')],
-    ];
-    $out = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:22px;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;font-size:13px;">';
-    foreach ($rows as $i => $r) {
-        $bg = $i % 2 === 0 ? '#ffffff' : '#f8fafc';
-        $out .= '<tr style="background:' . $bg . ';">'
-            . '<td style="padding:10px 14px;color:#64748b;font-weight:600;width:42%;border-bottom:1px solid #e2e8f0;">' . $r[0] . '</td>'
-            . '<td style="padding:10px 14px;color:#0f172a;font-weight:600;border-bottom:1px solid #e2e8f0;">' . $r[1] . '</td>'
-            . '</tr>';
-    }
-    return $out . '</table>';
+function pointeuse_mail_date(array $cfg, ?string $date = null): string {
+    return date('d/m/Y H:i', $date ? strtotime($date) : time());
+}
+
+function pointeuse_mail_shell(string $title, string $icon, string $accent, string $contentHtml, array $cfg, ?string $date = null): string {
+    $brand = pointeuse_mail_e($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs / Pointeuses');
+    $sig = $brand . ' - ' . pointeuse_mail_date($cfg, $date);
+    return '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
+        . '<body style="margin:0;padding:24px 12px;background:#f4f6f9;font-family:Segoe UI,Arial,Helvetica,sans-serif;color:#1f2937;">'
+        . '<div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;">'
+        . '<div style="font-size:22px;font-weight:700;color:' . $accent . ';border-left:5px solid ' . $accent . ';padding-left:12px;margin-bottom:22px;">' . $icon . ' ' . pointeuse_mail_e($title) . '</div>'
+        . '<div style="font-size:15px;line-height:1.7;">' . $contentHtml . '</div>'
+        . '<hr style="border:0;border-top:1px solid #e5e7eb;margin:26px 0 14px;">'
+        . '<div style="font-size:12px;color:#6b7280;">' . $sig . '</div>'
+        . '</div></body></html>';
+}
+
+function pointeuse_mail_line(string $label, string $value, string $accent = '#1f2937'): string {
+    return '<div style="margin:0 0 14px;font-size:15px;line-height:1.5;">'
+        . '<strong>' . pointeuse_mail_e($label) . ' :</strong> '
+        . '<span style="color:' . $accent . ';font-weight:600;">' . pointeuse_mail_e($value) . '</span>'
+        . '</div>';
+}
+
+function pointeuse_mail_info_table(array $dev, array $cfg, ?string $date = null): string {
+    $ip = (string)($dev['ip'] ?? '');
+    $port = (string)($dev['port'] ?? 4370);
+    $name = (string)($dev['name'] ?? '');
+    $machine = trim((string)($dev['machineNo'] ?? ''));
+    return pointeuse_mail_line('Pointeuse', $name)
+        . pointeuse_mail_line('Adresse IP', $ip . ':' . $port)
+        . ($machine !== '' ? pointeuse_mail_line('N° machine', $machine) : '')
+        . pointeuse_mail_line('Heure', pointeuse_mail_date($cfg, $date));
 }
 
 function pointeuse_mail_offline(array $dev, array $cfg, ?string $detail = null): array {
@@ -62,33 +55,31 @@ function pointeuse_mail_offline(array $dev, array $cfg, ?string $detail = null):
     $port = (int)($dev['port'] ?? 4370);
     $subject = '[ALERTE] Pointeuse hors ligne - ' . $name . ' (' . $ip . ':' . $port . ')';
     $detailClean = trim((string)($detail ?? ''));
+    $greeting = pointeuse_mail_admin_name($cfg);
+    $accent = '#c00000';
 
-    $detailHtml = $detailClean !== ''
-        ? '<div style="margin-top:16px;padding:12px 14px;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;font-size:13px;color:#9f1239;"><strong>D&eacute;tail technique :</strong> ' . pointeuse_mail_e($detailClean) . '</div>'
-        : '';
-    $content = '<p style="margin:0 0 14px;">Bonjour,</p>'
-        . '<p style="margin:0 0 16px;"><strong style="color:#b91c1c;">Alerte : votre pointeuse ' . pointeuse_mail_e($name) . ' (' . pointeuse_mail_e($ip) . ':' . $port . ') est hors ligne / non connect&eacute;e.</strong></p>'
-        . '<p style="margin:0 0 12px;">Merci de v&eacute;rifier rapidement les points suivants :</p>'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;">'
-        . '<tr><td style="padding:14px 18px;font-size:14px;line-height:1.9;color:#7f1d1d;">'
-        . '<div><strong>&#128293; Alimentation :</strong> le c&acirc;ble d&rsquo;alimentation est-il bien branch&eacute; et la pointeuse s&rsquo;allume-t-elle ?</div>'
-        . '<div><strong>&#128246; R&eacute;seau :</strong> le c&acirc;ble Ethernet (RJ45) est-il bien connect&eacute; &agrave; la pointeuse et au switch ?</div>'
-        . '<div><strong>&#9888;&#65039; Voyant :</strong> v&eacute;rifiez le voyant r&eacute;seau / alimentation sur l&rsquo;appareil.</div>'
-        . '</td></tr></table>'
-        . $detailHtml
-        . '<p style="margin:16px 0 0;color:#475569;font-size:14px;">L&rsquo;&eacute;quipe informatique est &eacute;galement inform&eacute;e et suit cette alerte.</p>'
-        . pointeuse_mail_info_table($dev, $cfg);
-    $html = pointeuse_mail_shell('&#128680;', 'ALERTE &mdash; POINTEUSE HORS LIGNE', '#dc2626', '#fef2f2', '#fecaca', $content, $cfg);
+    $content = '<p style="margin:0 0 18px;">Bonjour ' . pointeuse_mail_e($greeting) . ',</p>'
+        . '<p style="margin:0 0 18px;">Votre pointeuse est hors ligne / non connect&eacute;e.</p>'
+        . pointeuse_mail_info_table($dev, $cfg)
+        . '<div style="margin:18px 0;padding:14px 16px;background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:4px;font-size:14px;line-height:1.8;color:#7f1d1d;">'
+        . '<div><strong>&#128293; Alimentation :</strong> v&eacute;rifier le c&acirc;ble d&rsquo;alimentation.</div>'
+        . '<div><strong>&#128246; R&eacute;seau :</strong> v&eacute;rifier le c&acirc;ble Ethernet (RJ45).</div>'
+        . '</div>'
+        . ($detailClean !== '' ? pointeuse_mail_line('Détail technique', $detailClean, '#b91c1c') : '');
+    $html = pointeuse_mail_shell('Pointeuse Hors Ligne', '&#128680;', $accent, $content, $cfg);
 
-    $text = "Bonjour,\n\nALERTE : votre pointeuse {$name} ({$ip}:{$port}) est hors ligne / non connectee.\n\n"
-        . "Merci de verifier :\n"
-        . " - que le cable d'alimentation est branche et que la pointeuse s'allume ;\n"
-        . " - que le cable Ethernet (RJ45) est bien connecte a la pointeuse et au switch.\n\n";
-    if ($detailClean !== '') $text .= "Detail technique: {$detailClean}\n\n";
-    $text .= "L'equipe informatique est egalement informee.\n\n"
-        . "Pointeuse: {$name}\nAdresse: {$ip}:{$port}\n"
-        . (!empty($dev['machineNo']) ? "N° machine: {$dev['machineNo']}\n" : '')
-        . "Date: " . date('Y-m-d H:i:s') . "\n\nCordialement,\n" . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses');
+    $text = "Pointeuse Hors Ligne\n\n"
+        . "Bonjour {$greeting},\n\n"
+        . "Votre pointeuse est hors ligne / non connectee.\n\n"
+        . "Pointeuse: {$name}\n\n"
+        . "Adresse IP: {$ip}:{$port}\n\n"
+        . (!empty($dev['machineNo']) ? "N° machine: {$dev['machineNo']}\n\n" : '')
+        . "Heure: " . pointeuse_mail_date($cfg) . "\n\n"
+        . "A faire:\n"
+        . " - Verifier le cable d'alimentation ;\n"
+        . " - Verifier le cable Ethernet (RJ45).\n\n"
+        . ($detailClean !== '' ? "Detail technique: {$detailClean}\n\n" : '')
+        . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses') . ' - ' . pointeuse_mail_date($cfg);
     return ['subject'=>$subject, 'html'=>$html, 'text'=>$text];
 }
 
@@ -97,14 +88,22 @@ function pointeuse_mail_recovery(array $dev, array $cfg): array {
     $ip = (string)($dev['ip'] ?? '');
     $port = (int)($dev['port'] ?? 4370);
     $subject = '[POINTEUSE EN LIGNE] ' . $name . ' - reconnectee';
-    $content = '<p style="margin:0 0 14px;">Bonjour,</p>'
-        . '<p style="margin:0 0 16px;"><strong style="color:#047857;">&#9989; Merci ! La pointeuse ' . pointeuse_mail_e($name) . ' (' . pointeuse_mail_e($ip) . ':' . $port . ') fonctionne de nouveau et est connect&eacute;e.</strong></p>'
-        . '<p style="margin:0;color:#475569;font-size:14px;">Le contr&ocirc;le automatique a confirm&eacute; que l&rsquo;&eacute;quipement r&eacute;pond de nouveau normalement. Aucune action n&rsquo;est n&eacute;cessaire.</p>'
+    $greeting = pointeuse_mail_admin_name($cfg);
+    $accent = '#0b7a3b';
+
+    $content = '<p style="margin:0 0 18px;">Bonjour ' . pointeuse_mail_e($greeting) . ',</p>'
+        . '<p style="margin:0 0 18px;color:#047857;"><strong>&#9989; La pointeuse est de nouveau en ligne et connect&eacute;e.</strong></p>'
         . pointeuse_mail_info_table($dev, $cfg);
-    $html = pointeuse_mail_shell('&#9989;', 'RETOUR EN LIGNE &mdash; POINTEUSE CONNECTEE', '#059669', '#ecfdf5', '#a7f3d0', $content, $cfg);
-    $text = "Bonjour,\n\nMerci ! La pointeuse {$name} ({$ip}:{$port}) fonctionne de nouveau et est connectee.\n\n"
-        . "Pointeuse: {$name}\nAdresse: {$ip}:{$port}\nDate: " . date('Y-m-d H:i:s')
-        . "\n\nCordialement,\n" . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses');
+    $html = pointeuse_mail_shell('Pointeuse En Ligne', '&#9989;', $accent, $content, $cfg);
+
+    $text = "Pointeuse En Ligne\n\n"
+        . "Bonjour {$greeting},\n\n"
+        . "La pointeuse est de nouveau en ligne et connectee.\n\n"
+        . "Pointeuse: {$name}\n\n"
+        . "Adresse IP: {$ip}:{$port}\n\n"
+        . (!empty($dev['machineNo']) ? "N° machine: {$dev['machineNo']}\n\n" : '')
+        . "Heure: " . pointeuse_mail_date($cfg) . "\n\n"
+        . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses') . ' - ' . pointeuse_mail_date($cfg);
     return ['subject'=>$subject, 'html'=>$html, 'text'=>$text];
 }
 
@@ -112,40 +111,42 @@ function monitor_mail_batch(string $kind, array $items, array $cfg, ?string $dat
     $date = $date ?: date('Y-m-d H:i:s');
     $isRecovery = $kind === 'recovery';
     $isSummary = $kind === 'summary';
-    $accent = $isRecovery ? '#059669' : ($isSummary ? '#2563eb' : '#dc2626');
-    $softBg = $isRecovery ? '#ecfdf5' : ($isSummary ? '#eff6ff' : '#fef2f2');
-    $border = $isRecovery ? '#a7f3d0' : ($isSummary ? '#bfdbfe' : '#fecaca');
+    $accent = $isRecovery ? '#0b7a3b' : ($isSummary ? '#1d4ed8' : '#c00000');
     $icon = $isRecovery ? '&#9989;' : ($isSummary ? '&#128202;' : '&#128680;');
-    $plural = strtoupper($label) . 'S';
-    $heading = $isRecovery ? 'RETOUR EN LIGNE &mdash; ' . $plural : ($isSummary ? 'ETAT HORAIRE &mdash; ' . $plural : 'ALERTE &mdash; ' . $plural . ' HORS LIGNE');
+    $low = strtolower($label);
+    $plural = $low . 's';
+    $title = $isRecovery ? ucfirst($plural) . ' En Ligne' : ($isSummary ? 'Etat Horaire - ' . ucfirst($plural) : ucfirst($plural) . ' Hors Ligne');
     $subject = $isRecovery
-        ? '[RETOUR] ' . ucfirst(strtolower($label)) . '(s) de nouveau en ligne - ' . count($items) . ' device(s)'
-        : ($isSummary ? '[' . strtoupper($label) . '-HORAIRE] Etat horaire' : '[ALERTE] ' . ucfirst(strtolower($label)) . '(s) hors ligne - ' . count($items) . ' device(s)');
+        ? '[RETOUR] ' . ucfirst($low) . '(s) de nouveau en ligne - ' . count($items) . ' device(s)'
+        : ($isSummary ? '[' . strtoupper($label) . '-HORAIRE] Etat horaire' : '[ALERTE] ' . ucfirst($low) . '(s) hors ligne - ' . count($items) . ' device(s)');
 
-    $rows = '';
+    $lines = '';
+    $textLines = '';
     foreach ($items as $it) {
         $ok = !empty($it['ok']) || ($it['status'] ?? '') === 'ok';
-        $badge = $ok ? '<span style="color:#047857;font-weight:700;">&#9989; OK</span>' : '<span style="color:#b91c1c;font-weight:700;">&#128680; KO</span>';
-        $err = !empty($it['error']) ? '<div style="color:#9f1239;font-size:12px;margin-top:4px;">' . pointeuse_mail_e($it['error']) . '</div>' : '';
-        $rows .= '<tr><td style="padding:12px 14px;border-bottom:1px solid #e2e8f0;">'
-            . '<div style="font-weight:700;color:#0f172a;">' . $badge . ' &nbsp;' . pointeuse_mail_e($it['name'] ?? $it['id'] ?? '') . '</div>'
-            . '<div style="font-size:12px;color:#64748b;margin-top:3px;">' . pointeuse_mail_e($it['ip'] ?? '') . ':' . pointeuse_mail_e($it['port'] ?? $defaultPort) . '</div>'
-            . $err . '</td></tr>';
+        $name = (string)($it['name'] ?? $it['id'] ?? '');
+        $addr = (string)($it['ip'] ?? '') . ':' . (string)($it['port'] ?? $defaultPort);
+        $err = trim((string)($it['error'] ?? ''));
+        $lines .= '<div style="margin:0 0 16px;font-size:15px;line-height:1.5;">'
+            . '<strong>' . ($ok ? '&#9989;' : '&#128680;') . ' ' . pointeuse_mail_e($name) . '</strong><br>'
+            . '<span style="color:#6b7280;font-size:13px;">' . pointeuse_mail_e($addr) . ($err !== '' ? ' &middot; ' . pointeuse_mail_e($err) : '') . '</span>'
+            . '</div>';
+        $textLines .= ($ok ? 'OK' : 'KO') . ' | ' . $name . ' | ' . $addr . ($err !== '' ? ' | ' . $err : '') . "\n\n";
     }
-    $low = strtolower($label);
-    $content = '<p style="margin:0 0 14px;">Bonjour,</p>'
-        . '<p style="margin:0 0 16px;">' . ($isRecovery ? 'Les ' . $low . 's suivantes sont de nouveau joignables :' : ($isSummary ? 'R&eacute;sultat du contr&ocirc;le horaire :' : 'Les ' . $low . 's suivantes sont hors ligne / injoignables :')) . '</p>'
-        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">' . $rows . '</table>'
-        . '<p style="margin:16px 0 0;color:#64748b;font-size:13px;">Date : ' . pointeuse_mail_e($date) . ' &middot; Contr&ocirc;le automatique TCP (port ' . $defaultPort . ').</p>';
-    $html = pointeuse_mail_shell($icon, $heading, $accent, $softBg, $border, $content, $cfg);
+    $greeting = pointeuse_mail_admin_name($cfg);
+    $intro = $isRecovery ? "Les {$plural} suivantes sont de nouveau joignables." : ($isSummary ? "Resultat du controle horaire des {$plural}." : "Les {$plural} suivantes sont hors ligne / injoignables.");
+    $content = '<p style="margin:0 0 18px;">Bonjour ' . pointeuse_mail_e($greeting) . ',</p>'
+        . '<p style="margin:0 0 18px;color:' . $accent . ';"><strong>' . pointeuse_mail_e($intro) . '</strong></p>'
+        . $lines
+        . (!$isRecovery && !$isSummary ? '<div style="margin:18px 0;padding:12px 14px;background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:4px;font-size:14px;color:#7f1d1d;">'
+            . '&#128293; Verifier l&rsquo;alimentation &nbsp;|&nbsp; &#128246; Verifier le c&acirc;ble Ethernet (RJ45).</div>' : '');
+    $html = pointeuse_mail_shell($title, $icon, $accent, $content, $cfg, $date);
 
-    $text = $isRecovery ? "Les {$low}s suivantes sont de nouveau joignables:\n\n"
-        : ($isSummary ? "Verification horaire des {$low}s.\n\n" : "Des {$low}s sont hors ligne / injoignables.\n\n");
-    foreach ($items as $it) {
-        $text .= '- ' . ($it['name'] ?? $it['id'] ?? '') . ' | ' . ($it['ip'] ?? '') . ':' . ($it['port'] ?? $defaultPort)
-            . (!empty($it['error']) ? ' | ' . $it['error'] : '') . "\n";
-    }
-    $text .= "\nDate: {$date}\n\nCordialement,\n" . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses');
+    $text = $title . "\n\n"
+        . "Bonjour {$greeting},\n\n"
+        . $intro . "\n\n"
+        . $textLines
+        . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses') . ' - ' . pointeuse_mail_date($cfg, $date);
     return ['subject'=>$subject, 'html'=>$html, 'text'=>$text];
 }
 

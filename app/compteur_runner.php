@@ -64,6 +64,7 @@ function compteur_run(array $cfg, array $options = []): array {
     $boutiques = merge_custom_compteurs($boutiques, $cfg);
     $state = read_json_file($c['state_file'], ['devices' => [], 'runs' => []]);
     $devicesState = &$state['devices'];
+    alerts_merge_shared_flags('compteur', $devicesState);
 
     $period = compteur_resolve_period($cfg, $options);
     $daysBack = $period['days_back'];
@@ -79,8 +80,7 @@ function compteur_run(array $cfg, array $options = []): array {
     $alerts = [];
     $recoveries = [];
     $now = date('Y-m-d H:i:s');
-    $repeatMinutes = (int)($cfg['alerts']['repeat_offline_minutes'] ?? 180);
-    $notifyRecovery = !empty($cfg['alerts']['notify_recovery']);
+    $inWindow = alerts_work_window_active($cfg, $now);
 
     foreach ($boutiques as $boutiqueCode => $boutiqueData) {
         $ipAddresses = is_array($boutiqueData['ip']) ? $boutiqueData['ip'] : [$boutiqueData['ip']];
@@ -115,11 +115,12 @@ function compteur_run(array $cfg, array $options = []): array {
                 }
                 $entryCount = count($formattedData['info'] ?? []);
                 $okList[] = ['boutiqueCode'=>$boutiqueCode,'boutiqueName'=>$boutiqueName,'ip'=>$ip,'entries'=>$entryCount,'found'=>$formattedData['found'] ?? null];
-                if ($prev['status'] === 'ko' && $notifyRecovery) {
+                if (alerts_should_send_recovery($prev, $cfg)) {
                     $recoveries[] = ['boutiqueCode'=>$boutiqueCode,'boutiqueName'=>$boutiqueName,'ip'=>$ip];
                 }
                 $devicesState[$deviceKey] = array_merge($prev, [
                     'status' => 'ok',
+                    'alerted' => false,
                     'last_ok_at' => $now,
                     'last_check_at' => $now,
                     'checked_at' => $now,
@@ -145,13 +146,7 @@ function compteur_run(array $cfg, array $options = []): array {
                 }
             } else {
                 $koList[] = ['boutiqueCode'=>$boutiqueCode,'boutiqueName'=>$boutiqueName,'ip'=>$ip,'startTime'=>urldecode($startStr),'endTime'=>urldecode($endStr)];
-                $shouldAlert = false;
-                if ($prev['status'] !== 'ko') {
-                    $shouldAlert = true; // transition to ko
-                } else {
-                    $lastAlert = $prev['last_alert_at'] ? strtotime($prev['last_alert_at']) : 0;
-                    if ($lastAlert === 0 || (time() - $lastAlert) >= $repeatMinutes * 60) $shouldAlert = true;
-                }
+                $shouldAlert = alerts_should_send_down($prev, $cfg, $inWindow);
                 $devicesState[$deviceKey] = array_merge($prev, [
                     'status' => 'ko',
                     'last_ko_at' => $now,
@@ -173,6 +168,7 @@ function compteur_run(array $cfg, array $options = []): array {
                 if ($shouldAlert) {
                     $alerts[] = ['boutiqueCode'=>$boutiqueCode,'boutiqueName'=>$boutiqueName,'ip'=>$ip];
                     $devicesState[$deviceKey]['last_alert_at'] = $now;
+                    $devicesState[$deviceKey]['alerted'] = true;
                 }
                 app_log("[COMPTEUR][KO] $boutiqueCode ($boutiqueName) $ip" . ($shouldAlert ? '' : ' [alert suppressed]'), $log);
             }

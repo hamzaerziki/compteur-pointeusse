@@ -79,13 +79,20 @@ $defaults = [
     'alerts' => [
         // pointeuse DOWN/UP notifications to admin + boutique email from pointeuse.store_emails_file
         'pointeuse_store_notify' => true,
-        // ping every check, but email only on DOWN transition and UP recovery (no hourly repeat)
+        // one DOWN mail per outage (admin + store for pointeuse, admin only for compteur) + one UP mail on recovery
         'pointeuse_repeat_offline' => false,
+        'compteur_repeat_offline' => false,
         'pointeuse_excluded_stores' => [],
         'admin_email' => 'h.erziki@safari.ma',
+        'admin_name' => 'HAMZA ERZIKI',
+        // only report outages inside the work window (local Morocco time); if still down at 10:00, alert then
+        'work_window' => [
+            'enabled' => true,
+            'start_hour' => 10,
+            'end_hour' => 22,
+        ],
         // send "recovered" email when device comes back online
         'notify_recovery' => true,
-        // minimum minutes between repeated offline alerts for same device
         'repeat_offline_minutes' => 60,
         'suppress_when_network_down' => true,
         'retention_days' => 30,

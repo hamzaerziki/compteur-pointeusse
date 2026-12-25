@@ -20,12 +20,12 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
     $stateFile = $h['state_file'] ?? (__DIR__ . '/data/compteur_health_state.json');
     $state = read_json_file($stateFile, ['devices'=>[], 'runs'=>[]]);
     $devicesState = &$state['devices'];
+    alerts_merge_shared_flags('compteur', $devicesState);
 
     $now = date('Y-m-d H:i:s');
-    $repeatMinutes = (int)($cfg['alerts']['repeat_offline_minutes'] ?? 180);
-    $notifyRecovery = !empty($cfg['alerts']['notify_recovery']);
+    $inWindow = alerts_work_window_active($cfg, $now);
     $sendAlerts = !empty($h['send_alerts']);
-    $sendSummary = !empty($h['send_hourly_summary']);
+    $sendSummary = !empty($h['send_hourly_summary']) && $inWindow;
     $suppressNetworkAlerts = !array_key_exists('suppress_when_network_down', $cfg['alerts'] ?? [])
         || !empty($cfg['alerts']['suppress_when_network_down']);
     $defaultPort = (int)($c['port'] ?? 80);
@@ -55,11 +55,12 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
 
             if ($isOk) {
                 $okList[] = $item;
-                if (($prev['status'] ?? null) === 'ko' && $notifyRecovery) {
+                if (alerts_should_send_recovery($prev, $cfg)) {
                     $recoveries[] = $item;
                 }
                 $devicesState[$key] = array_merge($prev, [
                     'status'=>'ok',
+                    'alerted'=>false,
                     'last_check_at'=>$now,
                     'checked_at'=>$now,
                     'last_ok_at'=>$now,
@@ -75,11 +76,7 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
             } else {
                 $error = 'Port ' . $host . ':' . $port . ' injoignable (' . ($check['error'] ?? 'timeout') . ')';
                 $koList[] = $item;
-                $shouldAlert = ($prev['status'] ?? null) !== 'ko';
-                if (!$shouldAlert) {
-                    $lastAlert = !empty($prev['last_alert_at']) ? strtotime($prev['last_alert_at']) : 0;
-                    $shouldAlert = $lastAlert === 0 || (time() - $lastAlert) >= $repeatMinutes * 60;
-                }
+                $shouldAlert = alerts_should_send_down($prev, $cfg, $inWindow);
                 $devicesState[$key] = array_merge($prev, [
                     'status'=>'ko',
                     'last_check_at'=>$now,
@@ -102,6 +99,7 @@ $boutiques = merge_custom_compteurs($boutiques, $cfg);
                 if ($shouldAlert) {
                     $alerts[] = $item;
                     $devicesState[$key]['last_alert_at'] = $now;
+                    $devicesState[$key]['alerted'] = true;
                 }
                 app_log("[COMPTEUR-HEALTH][KO] $boutiqueCode ($boutiqueName) $ip" . ($shouldAlert ? '' : ' [alert suppressed]'), $log);
             }

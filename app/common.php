@@ -197,3 +197,38 @@ function app_store_email_for_pointeuse(array $dev, array $cfg): ?string {
     }
     return $best;
 }
+
+function alerts_work_window_active(array $cfg, ?string $at = null): bool {
+    $w = $cfg['alerts']['work_window'] ?? [];
+    if (empty($w['enabled'])) return true;
+    $start = (int)($w['start_hour'] ?? 10);
+    $end = (int)($w['end_hour'] ?? 22);
+    $hour = (int)(new DateTime($at ?? 'now'))->format('G');
+    return $hour >= $start && $hour < $end;
+}
+
+function alerts_should_send_down(array $prev, array $cfg, bool $inWindow, bool $networkDown = false): bool {
+    if (!$inWindow) return false;
+    if (!empty($prev['alerted'])) return false;
+    if ($networkDown && (!array_key_exists('suppress_when_network_down', $cfg['alerts'] ?? [])
+        || !empty($cfg['alerts']['suppress_when_network_down']))) return false;
+    return true;
+}
+
+function alerts_should_send_recovery(array $prev, array $cfg): bool {
+    if (empty($cfg['alerts']['notify_recovery'])) return false;
+    return ($prev['status'] ?? null) === 'ko' && !empty($prev['alerted']);
+}
+
+function alerts_merge_shared_flags(string $type, array &$devicesState): void {
+    try {
+        foreach (db_device_states($type) as $key => $shared) {
+            if (!array_key_exists('alerted', $shared)) continue;
+            if (isset($devicesState[$key]) && !array_key_exists('alerted', $devicesState[$key])) {
+                $devicesState[$key]['alerted'] = !empty($shared['alerted']);
+            }
+        }
+    } catch (Throwable $e) {
+    }
+}
+

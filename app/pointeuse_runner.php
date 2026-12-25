@@ -41,11 +41,11 @@ function pointeuse_health_run(array $cfg): array {
     $stateFile = $h['state_file'] ?? (__DIR__ . '/data/pointeuse_health_state.json');
     $state = read_json_file($stateFile, ['devices'=>[], 'runs'=>[]]);
     $devicesState = &$state['devices'];
+    alerts_merge_shared_flags('pointeuse', $devicesState);
     $now = date('Y-m-d H:i:s');
-    $repeatMinutes = (int)($cfg['alerts']['repeat_offline_minutes'] ?? 180);
-    $notifyRecovery = !empty($cfg['alerts']['notify_recovery']);
+    $inWindow = alerts_work_window_active($cfg, $now);
     $sendAlerts = !empty($h['send_alerts']);
-    $sendSummary = !empty($h['send_hourly_summary']);
+    $sendSummary = !empty($h['send_hourly_summary']) && $inWindow;
     $suppressNetworkAlerts = !array_key_exists('suppress_when_network_down', $cfg['alerts'] ?? [])
         || !empty($cfg['alerts']['suppress_when_network_down']);
     $timeout = (int)($p['connect_timeout'] ?? 5);
@@ -80,9 +80,9 @@ function pointeuse_health_run(array $cfg): array {
             if (!empty($check['ok'])) {
                 $item['error'] = null;
                 $okList[] = $item;
-                if (($prev['status'] ?? null) === 'ko' && $notifyRecovery) $recoveries[] = $item;
+                if (alerts_should_send_recovery($prev, $cfg)) $recoveries[] = $item;
                 $devicesState[$key] = array_merge($prev, [
-                    'status'=>'ok','name'=>$name,'checked_at'=>$now,'last_check_at'=>$now,
+                    'status'=>'ok','alerted'=>false,'name'=>$name,'checked_at'=>$now,'last_check_at'=>$now,
                     'last_ok_at'=>$now,'last_error'=>null,'ping_ms'=>$check['ms'] ?? null,
                 ]);
                 if ($timeSyncEnabled) {
@@ -100,11 +100,7 @@ function pointeuse_health_run(array $cfg): array {
             $koList[] = $item;
         }
 
-        $shouldAlert = ($prev['status'] ?? null) !== 'ko';
-        if (!$shouldAlert && !empty($cfg['alerts']['pointeuse_repeat_offline'])) {
-            $lastAlert = !empty($prev['last_alert_at']) ? strtotime($prev['last_alert_at']) : 0;
-            $shouldAlert = $lastAlert === 0 || (time() - $lastAlert) >= $repeatMinutes * 60;
-        }
+        $shouldAlert = alerts_should_send_down($prev, $cfg, $inWindow);
         $devicesState[$key] = array_merge($prev, [
             'status'=>'ko','name'=>$name,'checked_at'=>$now,'last_check_at'=>$now,
             'last_ko_at'=>$now,'last_error'=>$item['error'],
@@ -116,6 +112,7 @@ function pointeuse_health_run(array $cfg): array {
         if ($shouldAlert) {
             $alerts[] = $item;
             $devicesState[$key]['last_alert_at'] = $now;
+            $devicesState[$key]['alerted'] = true;
         }
         app_log("[POINTEUSE-HEALTH][KO] $name ($ip:$port) err={$item['error']}" . ($shouldAlert ? '' : ' [alert suppressed]'), $log);
     }
@@ -194,9 +191,9 @@ function pointeuse_run(array $cfg): array {
 
     $state = read_json_file($p['state_file'], ['devices' => [], 'runs' => []]);
     $devicesState = &$state['devices'];
+    alerts_merge_shared_flags('pointeuse', $devicesState);
     $now = date('Y-m-d H:i:s');
-    $repeatMinutes = (int)($cfg['alerts']['repeat_offline_minutes'] ?? 180);
-    $notifyRecovery = !empty($cfg['alerts']['notify_recovery']);
+    $inWindow = alerts_work_window_active($cfg, $now);
     $timeout = (int)($p['connect_timeout'] ?? 5);
     $daysBack = max(1, (int)($p['days_back'] ?? 7));
     $cutoff = (new DateTime('today'))->modify('-'.$daysBack.' days')->format('Y-m-d 00:00:00');
@@ -245,11 +242,11 @@ function pointeuse_run(array $cfg): array {
                 $entry['time_sync'] = $ts;
             }
 
-            if ($prev['status'] === 'ko' && $notifyRecovery) {
+            if (alerts_should_send_recovery($prev, $cfg)) {
                 $recoveries[] = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port];
             }
             $devicesState[$key] = array_merge($prev, [
-                'status'=>'ok','last_ok_at'=>$now,'last_check_at'=>$now,'checked_at'=>$now,'last_seen_name'=>$name,
+                'status'=>'ok','alerted'=>false,'last_ok_at'=>$now,'last_check_at'=>$now,'checked_at'=>$now,'last_seen_name'=>$name,
                 'last_error'=>null,'last_extract'=>$extract['summary'] ?? null,'name'=>$name,'ip'=>$ip,'port'=>$port,'machineNo'=>$machineNo,
             ]);
             if (!empty($entry['time_sync'])) {
@@ -264,11 +261,7 @@ function pointeuse_run(array $cfg): array {
             $koCount++;
             $entry['status'] = 'ko';
             $entry['error'] = $check['error'] ?? 'unreachable';
-            $shouldAlert = ($prev['status'] ?? null) !== 'ko';
-            if (!$shouldAlert && !empty($cfg['alerts']['pointeuse_repeat_offline'])) {
-                $lastAlert = $prev['last_alert_at'] ? strtotime($prev['last_alert_at']) : 0;
-                if ($lastAlert === 0 || (time() - $lastAlert) >= $repeatMinutes * 60) $shouldAlert = true;
-            }
+            $shouldAlert = alerts_should_send_down($prev, $cfg, $inWindow);
             $devicesState[$key] = array_merge($prev, [
                 'status'=>'ko','last_ko_at'=>$now,'last_check_at'=>$now,'checked_at'=>$now,'last_seen_name'=>$name,'last_error'=>$entry['error'],'name'=>$name,'ip'=>$ip,'port'=>$port,'machineNo'=>$machineNo,
             ]);
@@ -280,6 +273,7 @@ function pointeuse_run(array $cfg): array {
             if ($shouldAlert) {
                 $alerts[] = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port,'error'=>$entry['error']];
                 $devicesState[$key]['last_alert_at'] = $now;
+                $devicesState[$key]['alerted'] = true;
             }
             app_log("[POINTEUSE][KO] $name ($ip:$port) err={$entry['error']}" . ($shouldAlert ? '' : ' [alert suppressed]'), $log);
         }

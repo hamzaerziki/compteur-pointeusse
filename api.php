@@ -491,7 +491,15 @@ try {
                 }
             }
             $mailer = new Mailer($useCfg['smtp'] ?? []);
-            $res = $mailer->send('Test SMTP - Monitoring Compteurs/Pointeuses', "Ceci est un test SMTP.\nDate: " . date('Y-m-d H:i:s') . "\nHost: " . ($useCfg['smtp']['host'] ?? '') . "\n");
+            $content = '<p style="margin:0 0 18px;">Bonjour ' . pointeuse_mail_e(pointeuse_mail_admin_name($useCfg)) . ',</p>'
+                . '<p style="margin:0 0 18px;">Ceci est un test SMTP du syst&egrave;me de supervision.</p>'
+                . pointeuse_mail_line('Serveur SMTP', (string)($useCfg['smtp']['host'] ?? ''))
+                . pointeuse_mail_line('Fenêtre horaire', '10:00 - 22:00 (heure Maroc)');
+            $html = pointeuse_mail_shell('Test SMTP', '&#128236;', '#1d4ed8', $content, $useCfg);
+            $text = "Test SMTP\n\nBonjour " . pointeuse_mail_admin_name($useCfg) . ",\n\nCeci est un test SMTP du systeme de supervision.\n\n"
+                . "Serveur SMTP: " . ($useCfg['smtp']['host'] ?? '') . "\n\nFenetre horaire: 10:00 - 22:00 (heure Maroc)\n\n"
+                . ($useCfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses') . ' - ' . pointeuse_mail_date($useCfg);
+            $res = $mailer->sendHtml('Test SMTP - Monitoring Compteurs/Pointeuses', $html, $text);
             json_out(['ok'=>!empty($res['ok']), 'result'=>$res]);
             break;
         }
