@@ -48,6 +48,7 @@ function pointeuse_health_run(array $cfg, ?string $onlyKey = null): array {
     $state = read_json_file($stateFile, ['devices'=>[], 'runs'=>[]]);
     $devicesState = &$state['devices'];
     alerts_merge_shared_flags('pointeuse', $devicesState);
+    app_cleanup_removed_pointeuse_states($devicesState);
     $now = date('Y-m-d H:i:s');
     $inWindow = alerts_work_window_active($cfg, $now);
     $sendAlerts = !empty($h['send_alerts']);
@@ -209,6 +210,7 @@ function pointeuse_run(array $cfg): array {
     $state = read_json_file($p['state_file'], ['devices' => [], 'runs' => []]);
     $devicesState = &$state['devices'];
     alerts_merge_shared_flags('pointeuse', $devicesState);
+    app_cleanup_removed_pointeuse_states($devicesState);
     $now = date('Y-m-d H:i:s');
     $inWindow = alerts_work_window_active($cfg, $now);
     $timeout = (int)($p['connect_timeout'] ?? 5);

@@ -220,11 +220,49 @@ function alerts_should_send_recovery(array $prev, array $cfg): bool {
     return ($prev['status'] ?? null) === 'ko' && !empty($prev['alerted']);
 }
 
+function app_pointeuse_is_removed(array $dev): bool {
+    $id = strtolower(trim((string)($dev['id'] ?? '')));
+    $name = app_norm_store_key((string)($dev['name'] ?? ''));
+    $key = trim((string)($dev['ip'] ?? '')) . ':' . (int)($dev['port'] ?? 4370) . '|' . trim((string)($dev['machineNo'] ?? ''));
+    return in_array($id, ['p_35_137', 'p_28_133', 'p_36_137'], true)
+        || in_array($name, ['m avenu'], true)
+        || in_array($key, ['192.168.1.201:4370|137'], true);
+}
+
+function app_pointeuse_state_is_removed(string $key, array $state = []): bool {
+    $parts = explode('|', $key, 2);
+    [$host, $port] = array_pad(explode(':', $parts[0], 2), 2, '4370');
+    return app_pointeuse_is_removed([
+        'id'=>(string)($state['id'] ?? ''),
+        'name'=>(string)($state['name'] ?? $state['last_seen_name'] ?? ''),
+        'ip'=>$host,
+        'port'=>(int)$port,
+        'machineNo'=>$parts[1] ?? '',
+    ]);
+}
+
+function app_filter_removed_pointeuse_states(array $states): array {
+    $out = [];
+    foreach ($states as $key => $state) {
+        if (app_pointeuse_state_is_removed((string)$key, is_array($state) ? $state : [])) continue;
+        $out[$key] = $state;
+    }
+    return $out;
+}
+
+function app_cleanup_removed_pointeuse_states(array &$states): void {
+    foreach (array_keys($states) as $key) {
+        if (!app_pointeuse_state_is_removed((string)$key, is_array($states[$key]) ? $states[$key] : [])) continue;
+        unset($states[$key]);
+        try { db_delete_device_state('pointeuse', (string)$key); } catch (Throwable $e) {}
+    }
+}
+
 function app_dedupe_pointeuse_devices(array $devices): array {
     $out = [];
     $seen = [];
     foreach ($devices as $dev) {
-        if (!is_array($dev)) continue;
+        if (!is_array($dev) || app_pointeuse_is_removed($dev)) continue;
         $name = app_norm_store_key((string)($dev['name'] ?? ''));
         $addr = trim((string)($dev['ip'] ?? '')) . ':' . (int)($dev['port'] ?? 4370) . '|' . trim((string)($dev['machineNo'] ?? ''));
         $keys = array_filter([$name !== '' ? 'name:' . $name : '', $addr !== '|0' ? 'addr:' . $addr : '']);

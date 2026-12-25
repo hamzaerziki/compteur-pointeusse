@@ -222,6 +222,10 @@ function db_upsert_device_state(string $type, string $key, array $state): void {
     ]);
 }
 
+function db_delete_device_state(string $type, string $key): void {
+    db_exec('DELETE FROM device_state WHERE type = ? AND state_key = ?', [$type, $key]);
+}
+
 function db_device_states(string $type): array {
     $rows = db_all('SELECT state_key, payload FROM device_state WHERE type = ?', [$type]);
     $out = [];

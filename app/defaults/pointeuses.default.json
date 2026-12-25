@@ -224,13 +224,6 @@
     "machineNo": "1"
   },
   {
-    "id": "p_35_137",
-    "name": "M AVENU",
-    "ip": "192.168.1.201",
-    "port": 4370,
-    "machineNo": "137"
-  },
-  {
     "id": "p_37_137",
     "name": "GANT CARRE EDEN",
     "ip": "81.192.197.115",

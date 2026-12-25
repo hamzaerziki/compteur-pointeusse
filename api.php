@@ -210,14 +210,15 @@ try {
                 'runs' => db_recent_runs('compteur_health', 24),
                 'enabled' => !empty($cfg['hourly_check']['enabled']),
             ];
+            $pointeuseDbStates = app_filter_removed_pointeuse_states(db_device_states('pointeuse'));
             $pointeuseState = [
                 'last_summary' => db_last_summary('pointeuse'),
-                'devices' => db_device_states('pointeuse'),
+                'devices' => $pointeuseDbStates,
                 'runs' => db_recent_runs('pointeuse', 20),
             ];
             $pointeuseHealthState = [
                 'last_summary' => db_last_summary('pointeuse_health'),
-                'devices' => db_device_states('pointeuse'),
+                'devices' => $pointeuseDbStates,
                 'runs' => db_recent_runs('pointeuse_health', 24),
                 'enabled' => !empty($cfg['hourly_pointeuse_check']['enabled']),
             ];
@@ -821,7 +822,7 @@ try {
             $devs = db_devices('pointeuse');
             if (empty($devs)) $devs = read_json_file($devPath, []);
             if (empty($devs) && !empty($cfg['pointeuse']['default_devices_file'])) $devs = read_json_file($cfg['pointeuse']['default_devices_file'], []);
-            $healthStates = db_device_states('pointeuse');
+            $healthStates = app_filter_removed_pointeuse_states(db_device_states('pointeuse'));
             $pointeuses = [];
             foreach (dedupe_pointeuse_devices($devs) as $d) {
                 $key = trim((string)($d['ip'] ?? '')) . ':' . (int)($d['port'] ?? 4370) . '|' . trim((string)($d['machineNo'] ?? ''));
