@@ -64,7 +64,6 @@ function compteur_run(array $cfg, array $options = []): array {
     $boutiques = merge_custom_compteurs($boutiques, $cfg);
     $state = read_json_file($c['state_file'], ['devices' => [], 'runs' => []]);
     $devicesState = &$state['devices'];
-    alerts_merge_shared_flags('compteur', $devicesState);
 
     $period = compteur_resolve_period($cfg, $options);
     $daysBack = $period['days_back'];
@@ -80,7 +79,6 @@ function compteur_run(array $cfg, array $options = []): array {
     $alerts = [];
     $recoveries = [];
     $now = date('Y-m-d H:i:s');
-    $inWindow = alerts_work_window_active($cfg, $now);
 
     foreach ($boutiques as $boutiqueCode => $boutiqueData) {
         $ipAddresses = is_array($boutiqueData['ip']) ? $boutiqueData['ip'] : [$boutiqueData['ip']];
@@ -115,12 +113,8 @@ function compteur_run(array $cfg, array $options = []): array {
                 }
                 $entryCount = count($formattedData['info'] ?? []);
                 $okList[] = ['boutiqueCode'=>$boutiqueCode,'boutiqueName'=>$boutiqueName,'ip'=>$ip,'entries'=>$entryCount,'found'=>$formattedData['found'] ?? null];
-                if (alerts_should_send_recovery($prev, $cfg)) {
-                    $recoveries[] = ['boutiqueCode'=>$boutiqueCode,'boutiqueName'=>$boutiqueName,'ip'=>$ip];
-                }
                 $devicesState[$deviceKey] = array_merge($prev, [
                     'status' => 'ok',
-                    'alerted' => false,
                     'last_ok_at' => $now,
                     'last_check_at' => $now,
                     'checked_at' => $now,
@@ -146,7 +140,6 @@ function compteur_run(array $cfg, array $options = []): array {
                 }
             } else {
                 $koList[] = ['boutiqueCode'=>$boutiqueCode,'boutiqueName'=>$boutiqueName,'ip'=>$ip,'startTime'=>urldecode($startStr),'endTime'=>urldecode($endStr)];
-                $shouldAlert = alerts_should_send_down($prev, $cfg, $inWindow);
                 $devicesState[$deviceKey] = array_merge($prev, [
                     'status' => 'ko',
                     'last_ko_at' => $now,
@@ -160,17 +153,7 @@ function compteur_run(array $cfg, array $options = []): array {
                     'boutiqueCode' => $boutiqueCode,
                     'boutiqueName' => $boutiqueName,
                 ]);
-                $suppressNetworkAlerts = !array_key_exists('suppress_when_network_down', $cfg['alerts'] ?? [])
-                    || !empty($cfg['alerts']['suppress_when_network_down']);
-                if ($shouldAlert && $suppressNetworkAlerts && network_path_is_down(network_path_for_ip(explode(':', $ip)[0]))) {
-                    $shouldAlert = false;
-                }
-                if ($shouldAlert) {
-                    $alerts[] = ['boutiqueCode'=>$boutiqueCode,'boutiqueName'=>$boutiqueName,'ip'=>$ip];
-                    $devicesState[$deviceKey]['last_alert_at'] = $now;
-                    $devicesState[$deviceKey]['alerted'] = true;
-                }
-                app_log("[COMPTEUR][KO] $boutiqueCode ($boutiqueName) $ip" . ($shouldAlert ? '' : ' [alert suppressed]'), $log);
+                app_log("[COMPTEUR][KO] $boutiqueCode ($boutiqueName) $ip [ping-only: no mail]", $log);
             }
         }
     }
@@ -238,27 +221,7 @@ function compteur_run(array $cfg, array $options = []): array {
     write_json_file($c['state_file'], $state);
 
     // Send alerts
-    $mailer = new Mailer($cfg['smtp'] ?? []);
     $mailResults = [];
-    $mapCompteur = function($items) {
-        return array_map(function($x) {
-            return [
-                'name'=>(string)($x['boutiqueName'] ?? $x['boutiqueCode'] ?? ''),
-                'ip'=>$x['ip'] ?? '', 'port'=>$x['port'] ?? 80,
-                'error'=>$x['error'] ?? null, 'ok'=>!empty($x['ok']),
-            ];
-        }, $items);
-    };
-    if (!empty($alerts)) {
-        $tpl = monitor_mail_batch('offline', $mapCompteur($alerts), $cfg, $now, 'COMPTEUR', 80);
-        $mailResults['offline'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text']);
-        app_log('[COMPTEUR] Alert mail offline: ' . json_encode($mailResults['offline']), $log);
-    }
-    if (!empty($recoveries)) {
-        $tpl = monitor_mail_batch('recovery', $mapCompteur($recoveries), $cfg, $now, 'COMPTEUR', 80);
-        $mailResults['recovery'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text']);
-        app_log('[COMPTEUR] Recovery mail: ' . json_encode($mailResults['recovery']), $log);
-    }
 
     $summary['alerts_sent'] = $alerts;
     $summary['recoveries_sent'] = $recoveries;
