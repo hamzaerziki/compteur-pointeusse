@@ -19,6 +19,14 @@ require_once __DIR__ . '/app/Mailer.php';
 
 auth_start_session();
 $cfg = app_load_config();
+
+function api_configured_pointeuses(array $cfg): array {
+    $devs = read_json_file($cfg['pointeuse']['devices_file'], []);
+    if (!is_array($devs) || empty($devs)) $devs = db_devices('pointeuse');
+    if (empty($devs) && !empty($cfg['pointeuse']['default_devices_file'])) $devs = read_json_file($cfg['pointeuse']['default_devices_file'], []);
+    return app_dedupe_pointeuse_devices(is_array($devs) ? $devs : []);
+}
+
 $action = $_GET['action'] ?? $_POST['action'] ?? 'status';
 $mutatingActions = [
     'auth_setup','auth_login','auth_logout','settings_save','test_mail','run',
@@ -222,9 +230,7 @@ try {
                 'runs' => db_recent_runs('pointeuse_health', 24),
                 'enabled' => !empty($cfg['hourly_pointeuse_check']['enabled']),
             ];
-            $pointeuseDevices = db_devices('pointeuse');
-            if (empty($pointeuseDevices)) $pointeuseDevices = read_json_file($cfg['pointeuse']['devices_file'], []);
-            if (empty($pointeuseDevices) && !empty($cfg['pointeuse']['default_devices_file'])) $pointeuseDevices = read_json_file($cfg['pointeuse']['default_devices_file'], []);
+            $pointeuseDevices = api_configured_pointeuses($cfg);
             // also load compteur definitions for context
             $compteurs = [];
             $vars = $cfg['compteur']['variables_file'] ?? (__DIR__ . '/variables.php');
@@ -567,9 +573,7 @@ try {
         }
 
         case 'pointeuse_devices': {
-            $devices = db_devices('pointeuse');
-            if (empty($devices)) $devices = read_json_file($cfg['pointeuse']['devices_file'], []);
-            if (empty($devices) && !empty($cfg['pointeuse']['default_devices_file'])) $devices = read_json_file($cfg['pointeuse']['default_devices_file'], []);
+            $devices = api_configured_pointeuses($cfg);
             $tsState = read_json_file(pointeuse_time_sync_state_file($cfg), ['devices'=>[]]);
             json_out([
                 'ok'=>true,
@@ -670,10 +674,8 @@ try {
             }
             if (!isset($data['pointeuses']) || !is_array($data['pointeuses'])) $data['pointeuses'] = [];
             if (!isset($data['compteurs']) || !is_array($data['compteurs'])) $data['compteurs'] = [];
-            $compteurs = db_devices('pointeuse');
-            if (empty($compteurs)) $compteurs = read_json_file($cfg['pointeuse']['devices_file'], []);
-            if (empty($compteurs) && !empty($cfg['pointeuse']['default_devices_file'])) $compteurs = read_json_file($cfg['pointeuse']['default_devices_file'], []);
-            json_out(['ok'=>true,'registry'=>$data,'configured_pointeuses'=>dedupe_pointeuse_devices($compteurs),'source'=>'sqlite']);
+            $compteurs = api_configured_pointeuses($cfg);
+            json_out(['ok'=>true,'registry'=>$data,'configured_pointeuses'=>$compteurs,'source'=>'sqlite']);
             break;
         }
 
@@ -818,13 +820,10 @@ try {
                 ];
             }
             usort($compteurs, fn($a, $b) => strcasecmp($a['name'] . $a['code'], $b['name'] . $b['code']));
-            $devPath = $cfg['pointeuse']['devices_file'];
-            $devs = db_devices('pointeuse');
-            if (empty($devs)) $devs = read_json_file($devPath, []);
-            if (empty($devs) && !empty($cfg['pointeuse']['default_devices_file'])) $devs = read_json_file($cfg['pointeuse']['default_devices_file'], []);
+            $devs = api_configured_pointeuses($cfg);
             $healthStates = app_filter_removed_pointeuse_states(db_device_states('pointeuse'));
             $pointeuses = [];
-            foreach (dedupe_pointeuse_devices($devs) as $d) {
+            foreach ($devs as $d) {
                 $key = trim((string)($d['ip'] ?? '')) . ':' . (int)($d['port'] ?? 4370) . '|' . trim((string)($d['machineNo'] ?? ''));
                 $hs = $healthStates[$key] ?? [];
                 $pointeuses[] = [
@@ -993,11 +992,9 @@ try {
         case 'store_emails_list': {
             $base = read_json_file($cfg['pointeuse']['store_emails_file'] ?? (__DIR__ . '/app/defaults/store_emails.json'), []);
             $overrides = read_json_file($cfg['pointeuse']['store_emails_override_file'] ?? (__DIR__ . '/app/data/store_emails_overrides.json'), []);
-            $devs = db_devices('pointeuse');
-            if (empty($devs)) $devs = read_json_file($cfg['pointeuse']['devices_file'], []);
-            if (empty($devs) && !empty($cfg['pointeuse']['default_devices_file'])) $devs = read_json_file($cfg['pointeuse']['default_devices_file'], []);
+            $devs = api_configured_pointeuses($cfg);
             $resolved = [];
-            foreach (dedupe_pointeuse_devices($devs) as $d) {
+            foreach ($devs as $d) {
                 $resolved[] = [
                     'id'=>(string)($d['id'] ?? ''),
                     'name'=>(string)($d['name'] ?? ''),
