@@ -80,6 +80,17 @@ function dedupe_pointeuse_devices($devices): array {
     return app_dedupe_pointeuse_devices((array)$devices);
 }
 
+function api_check_new_pointeuse(array $dev, array $cfg): array {
+    try {
+        $key = trim((string)($dev['ip'] ?? '')) . ':' . (int)($dev['port'] ?? 4370) . '|' . trim((string)($dev['machineNo'] ?? ''));
+        $quickCfg = $cfg;
+        $quickCfg['pointeuse']['connect_timeout'] = min(3, (int)($cfg['pointeuse']['connect_timeout'] ?? 5));
+        return pointeuse_health_run($quickCfg, $key);
+    } catch (Throwable $e) {
+        return ['error'=>$e->getMessage()];
+    }
+}
+
 function output_month_label(string $month): string {
     $names = ['Janvier','Fevrier','Mars','Avril','Mai','Juin','Juillet','Aout','Septembre','Octobre','Novembre','Decembre'];
     $parts = explode('-', $month);
@@ -720,6 +731,7 @@ try {
                     'payload'=>$dev,
                     'source'=>'registry_save',
                 ]);
+                api_check_new_pointeuse($dev, $cfg);
             }
             if ($type === 'compteur' && !empty($item['ip']) && !empty($item['installed'])) {
                 $varsPath = $cfg['compteur']['variables_file'] ?? (__DIR__ . '/variables.php');
@@ -791,8 +803,11 @@ try {
             $devs = db_devices('pointeuse');
             if (empty($devs)) $devs = read_json_file($devPath, []);
             if (empty($devs) && !empty($cfg['pointeuse']['default_devices_file'])) $devs = read_json_file($cfg['pointeuse']['default_devices_file'], []);
+            $healthStates = db_device_states('pointeuse');
             $pointeuses = [];
             foreach (dedupe_pointeuse_devices($devs) as $d) {
+                $key = trim((string)($d['ip'] ?? '')) . ':' . (int)($d['port'] ?? 4370) . '|' . trim((string)($d['machineNo'] ?? ''));
+                $hs = $healthStates[$key] ?? [];
                 $pointeuses[] = [
                     'id'=>(string)($d['id'] ?? ''),
                     'name'=>(string)($d['name'] ?? ''),
@@ -801,6 +816,9 @@ try {
                     'machineNo'=>(string)($d['machineNo'] ?? ''),
                     'email'=>app_pointeuse_is_excluded($d, $cfg) ? null : app_store_email_for_pointeuse($d, $cfg),
                     'excluded'=>app_pointeuse_is_excluded($d, $cfg),
+                    'status'=>$hs['status'] ?? null,
+                    'last_error'=>$hs['last_error'] ?? null,
+                    'last_check_at'=>$hs['last_check_at'] ?? null,
                 ];
             }
             $tsState = read_json_file(pointeuse_time_sync_state_file($cfg), ['devices'=>[]]);
@@ -878,8 +896,18 @@ try {
                     'payload'=>$dev, 'source'=>'devices_manage',
                 ]);
                 $saved = ['type'=>$type] + $dev;
+                $check = api_check_new_pointeuse($dev, $cfg);
+                $saved['check'] = [
+                    'status'=>!empty($check['ok']) ? 'ok' : (!empty($check['ko']) ? 'ko' : null),
+                    'alerts_sent'=>count($check['alerts_sent'] ?? []),
+                    'recoveries_sent'=>count($check['recoveries_sent'] ?? []),
+                    'mail_results'=>$check['mail_results'] ?? [],
+                ];
             }
-            json_out(['ok'=>true,'item'=>$saved,'probe'=>$probe,'message'=>'Appareil enregistre. Test port ' . $host . ':' . $port . ' : ' . ($probe['ok'] ? 'OUVERT (' . $probe['ms'] . ' ms)' : 'FERME')]);
+            $extraMsg = ($type === 'pointeuse' && !empty($saved['check']['status']))
+                ? ' Statut immediat: ' . strtoupper($saved['check']['status']) . '.'
+                : '';
+            json_out(['ok'=>true,'item'=>$saved,'probe'=>$probe,'message'=>'Appareil enregistre. Test port ' . $host . ':' . $port . ' : ' . ($probe['ok'] ? 'OUVERT (' . $probe['ms'] . ' ms)' : 'FERME') . $extraMsg]);
             break;
         }
 

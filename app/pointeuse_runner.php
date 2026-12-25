@@ -11,7 +11,7 @@ function pointeuse_check_port(string $ip, int $port, int $timeout): array {
     return app_port_probe($ip, $port, $timeout);
 }
 
-function pointeuse_health_run(array $cfg): array {
+function pointeuse_health_run(array $cfg, ?string $onlyKey = null): array {
     $p = $cfg['pointeuse'] ?? [];
     $h = $cfg['hourly_pointeuse_check'] ?? [];
     $log = $cfg['log_file'] ?? (__DIR__ . '/logs/app.log');
@@ -74,6 +74,7 @@ function pointeuse_health_run(array $cfg): array {
         $port = (int)($dev['port'] ?? 4370);
         $machineNo = (string)($dev['machineNo'] ?? '');
         $key = $ip . ':' . $port . '|' . $machineNo;
+        if ($onlyKey !== null && $key !== $onlyKey) continue;
         $prev = $devicesState[$key] ?? ['status'=>null,'last_alert_at'=>null];
         $item = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port,'machineNo'=>$machineNo];
 
@@ -134,11 +135,13 @@ function pointeuse_health_run(array $cfg): array {
         'recoveries_sent'=>$recoveries,
         'alerts_suppressed'=>$suppressed,
     ];
-    $state['last_run_at'] = $now;
-    $state['last_summary'] = $summary;
-    $runs = $state['runs'] ?? [];
-    array_unshift($runs, ['run_at'=>$now,'ok'=>count($okList),'ko'=>count($koList),'total'=>$summary['total']]);
-    $state['runs'] = array_slice($runs, 0, 168);
+    if ($onlyKey === null) {
+        $state['last_run_at'] = $now;
+        $state['last_summary'] = $summary;
+        $runs = $state['runs'] ?? [];
+        array_unshift($runs, ['run_at'=>$now,'ok'=>count($okList),'ko'=>count($koList),'total'=>$summary['total']]);
+        $state['runs'] = array_slice($runs, 0, 168);
+    }
     write_json_file($stateFile, $state);
 
     $mailer = new Mailer($cfg['smtp'] ?? []);
@@ -172,9 +175,11 @@ function pointeuse_health_run(array $cfg): array {
     }
 
     $summary['mail_results'] = $mailResults;
-    $state['last_summary'] = $summary;
-    write_json_file($stateFile, $state);
-    db_record_run('pointeuse_health', $summary, $cfg);
+    if ($onlyKey === null) {
+        $state['last_summary'] = $summary;
+        write_json_file($stateFile, $state);
+        db_record_run('pointeuse_health', $summary, $cfg);
+    }
     db_record_states('pointeuse', $devicesState);
     db_record_mail_results('pointeuse_health', $alerts, $recoveries, $mailResults, $cfg);
     return $summary;
