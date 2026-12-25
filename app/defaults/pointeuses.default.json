@@ -70,13 +70,6 @@
     "machineNo": "111"
   },
   {
-    "id": "p_11_112",
-    "name": "LACOSTE ARRIBAT CENT",
-    "ip": "192.168.36.201",
-    "port": 4370,
-    "machineNo": "112"
-  },
-  {
     "id": "p_12_113",
     "name": "HUGO RED MOROCCO ...",
     "ip": "192.168.3.201",
@@ -222,6 +215,13 @@
     "ip": "192.168.11.114",
     "port": 4370,
     "machineNo": "1"
+  },
+  {
+    "id": "p_36_137",
+    "name": "LACOSTE ARRIBAT CENT",
+    "ip": "192.168.36.200",
+    "port": 4370,
+    "machineNo": "137"
   },
   {
     "id": "p_37_137",
