@@ -906,20 +906,38 @@ try {
                 $id = trim((string)($input['id'] ?? ''));
                 $machineNo = trim((string)($input['machineNo'] ?? ''));
                 $dev = ['id'=>$id ?: ('dev_' . bin2hex(random_bytes(4))), 'name'=>$name, 'ip'=>$host, 'port'=>$port, 'machineNo'=>$machineNo];
-                $key = $dev['ip'] . ':' . $dev['port'] . '|' . $dev['machineNo'];
+                $normName = app_norm_store_key($name);
                 $found = false;
                 foreach ($devs as $i => $d) {
+                    $dKey = trim((string)($d['ip'] ?? '')) . ':' . (int)($d['port'] ?? 4370) . '|' . trim((string)($d['machineNo'] ?? ''));
                     $dk = ($d['id'] ?? '') === $id && $id !== ''
-                        || (($d['ip'] ?? '') . ':' . (int)($d['port'] ?? 4370) . '|' . ($d['machineNo'] ?? '')) === $key;
-                    if ($dk) { $devs[$i] = array_merge($d, $dev); $found = true; break; }
+                        || (trim((string)($d['ip'] ?? '')) === $host && (int)($d['port'] ?? 4370) === $port)
+                        || ($normName !== '' && app_norm_store_key((string)($d['name'] ?? '')) === $normName);
+                    if ($dk) {
+                        if ($machineNo === '' && trim((string)($d['machineNo'] ?? '')) !== '') $dev['machineNo'] = $d['machineNo'];
+                        if ($id === '' && !empty($d['id'])) $dev['id'] = $d['id'];
+                        $devs[$i] = array_merge($d, $dev);
+                        $found = true;
+                        break;
+                    }
                 }
                 if (!$found) $devs[] = $dev;
+                $devs = app_dedupe_pointeuse_devices($devs);
                 if (!write_json_file($devPath, $devs)) json_out(['ok'=>false,'error'=>'Impossible d\'ecrire la configuration pointeuse.'], 500);
+                $key = $dev['ip'] . ':' . $dev['port'] . '|' . $dev['machineNo'];
                 db_upsert_device([
-                    'id'=>'pointeuse-' . md5($key), 'type'=>'pointeuse', 'code'=>$machineNo,
-                    'name'=>$name, 'ip'=>$host, 'port'=>$port, 'machine_no'=>$machineNo, 'enabled'=>true,
+                    'id'=>'pointeuse-' . md5($key), 'type'=>'pointeuse', 'code'=>$dev['machineNo'],
+                    'name'=>$name, 'ip'=>$host, 'port'=>$port, 'machine_no'=>$dev['machineNo'], 'enabled'=>true,
                     'payload'=>$dev, 'source'=>'devices_manage',
                 ]);
+                foreach (db_devices('pointeuse') as $existing) {
+                    $eKey = trim((string)($existing['ip'] ?? '')) . ':' . (int)($existing['port'] ?? 4370) . '|' . trim((string)($existing['machineNo'] ?? ''));
+                    $eId = 'pointeuse-' . md5($eKey);
+                    if ($eId === 'pointeuse-' . md5($key)) continue;
+                    $eSameName = $normName !== '' && app_norm_store_key((string)($existing['name'] ?? '')) === $normName;
+                    $eSameAddr = trim((string)($existing['ip'] ?? '')) === $host && (int)($existing['port'] ?? 4370) === $port;
+                    if ($eSameName || $eSameAddr) db_delete_device('pointeuse', $eId);
+                }
                 $saved = ['type'=>$type] + $dev;
                 $check = api_check_new_pointeuse($dev, $cfg);
                 $saved['check'] = [

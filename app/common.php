@@ -228,12 +228,19 @@ function app_dedupe_pointeuse_devices(array $devices): array {
         $name = app_norm_store_key((string)($dev['name'] ?? ''));
         $addr = trim((string)($dev['ip'] ?? '')) . ':' . (int)($dev['port'] ?? 4370) . '|' . trim((string)($dev['machineNo'] ?? ''));
         $keys = array_filter([$name !== '' ? 'name:' . $name : '', $addr !== '|0' ? 'addr:' . $addr : '']);
-        $dup = false;
+        $keepIdx = null;
         foreach ($keys as $k) {
-            if (isset($seen[$k])) { $dup = true; break; }
+            if (isset($seen[$k])) { $keepIdx = $seen[$k]; break; }
         }
-        if ($dup) continue;
-        foreach ($keys as $k) $seen[$k] = true;
+        if ($keepIdx !== null) {
+            $existing = &$out[$keepIdx];
+            if (trim((string)($existing['machineNo'] ?? '')) === '' && trim((string)($dev['machineNo'] ?? '')) !== '') {
+                $existing['machineNo'] = $dev['machineNo'];
+            }
+            if (empty($existing['id']) && !empty($dev['id'])) $existing['id'] = $dev['id'];
+            continue;
+        }
+        foreach ($keys as $k) $seen[$k] = count($out);
         $out[] = $dev;
     }
     return $out;

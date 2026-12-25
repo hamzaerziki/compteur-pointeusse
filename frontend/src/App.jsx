@@ -358,18 +358,28 @@ function buildMergedDevices(status) {
   }
 
   const seenP = new Set()
+  const seenPAddr = new Set()
+  const pointeuseByAddr = {}
+  for (const [k, v] of Object.entries(pointeuseState)) {
+    const addr = String(k).split('|')[0]
+    if (!pointeuseByAddr[addr]) pointeuseByAddr[addr] = v
+  }
   for (const dev of configuredPointeuses) {
     const ip = String(dev.ip || '')
     const port = String(dev.port || 4370)
     const machineNo = String(dev.machineNo || '')
-    const key = `${ip}:${port}|${machineNo}`
+    const addr = `${ip}:${port}`
+    const key = `${addr}|${machineNo}`
     seenP.add(key)
-    const r = pointeuseState[key] || {}
-    rows.push({ key: `pointeuse-${key}`, type: 'Pointeuse', code: machineNo || '-', name: dev.name || r.name || '-', ipPort: `${ip}:${port}`, path: networkPath(ip), machineNo: machineNo || '-', status: r.status || null, lastOn: r.last_ok_at || null, lastOff: r.last_ko_at || null, lastCheck: latestDate(r.last_check_at, r.checked_at, r.last_ok_at, r.last_ko_at), source: r.last_check_at ? 'Verification pointeuse' : 'Configure', lastError: r.last_error || '' })
+    seenPAddr.add(addr)
+    const r = pointeuseState[key] || pointeuseByAddr[addr] || {}
+    const mNo = machineNo || String(key.split('|')[1] || '') || '-'
+    rows.push({ key: `pointeuse-${key}`, type: 'Pointeuse', code: mNo, name: dev.name || r.name || '-', ipPort: addr, path: networkPath(ip), machineNo: mNo, status: r.status || null, lastOn: r.last_ok_at || null, lastOff: r.last_ko_at || null, lastCheck: latestDate(r.last_check_at, r.checked_at, r.last_ok_at, r.last_ko_at), source: r.last_check_at ? 'Verification pointeuse' : 'Configure', lastError: r.last_error || '' })
   }
   for (const [key, r] of Object.entries(pointeuseState)) {
     if (seenP.has(String(key))) continue
     const [ipPort, machineNo] = String(key).split('|')
+    if (seenPAddr.has(String(ipPort))) continue
     rows.push({ key: `pointeuse-${key}`, type: 'Pointeuse', code: machineNo || '-', name: r.name || '-', ipPort: ipPort || '-', path: networkPath((ipPort || '').split(':')[0]), machineNo: machineNo || '-', status: r.status || null, lastOn: r.last_ok_at || null, lastOff: r.last_ko_at || null, lastCheck: latestDate(r.last_check_at, r.checked_at, r.last_ok_at, r.last_ko_at), source: 'Verification pointeuse', lastError: r.last_error || '' })
   }
 
