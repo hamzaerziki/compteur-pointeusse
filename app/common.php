@@ -208,11 +208,24 @@ function alerts_work_window_active(array $cfg, ?string $at = null): bool {
 }
 
 function alerts_should_send_down(array $prev, array $cfg, bool $inWindow, bool $networkDown = false): bool {
-    if (!$inWindow) return false;
     if (!empty($prev['alerted'])) return false;
     if ($networkDown && (!array_key_exists('suppress_when_network_down', $cfg['alerts'] ?? [])
         || !empty($cfg['alerts']['suppress_when_network_down']))) return false;
     return true;
+}
+
+function alerts_should_send_reminder(array $prev, array $cfg, bool $inWindow): bool {
+    if (!$inWindow) return false;
+    if (empty($cfg['alerts']['pointeuse_repeat_offline'])) return false;
+    if (($prev['status'] ?? null) !== 'ko' || empty($prev['alerted'])) return false;
+    $minutes = max(1, (int)($cfg['alerts']['pointeuse_repeat_offline_minutes'] ?? 240));
+    $last = trim((string)($prev['last_alert_at'] ?? ''));
+    if ($last === '') return true;
+    try {
+        return (new DateTime('now')) >= (new DateTime($last))->modify('+' . $minutes . ' minutes');
+    } catch (Throwable $e) {
+        return true;
+    }
 }
 
 function alerts_should_send_recovery(array $prev, array $cfg): bool {
@@ -288,8 +301,13 @@ function alerts_merge_shared_flags(string $type, array &$devicesState): void {
     try {
         foreach (db_device_states($type) as $key => $shared) {
             if (!array_key_exists('alerted', $shared)) continue;
-            if (isset($devicesState[$key]) && !array_key_exists('alerted', $devicesState[$key])) {
-                $devicesState[$key]['alerted'] = !empty($shared['alerted']);
+            if (isset($devicesState[$key])) {
+                if (!array_key_exists('alerted', $devicesState[$key])) {
+                    $devicesState[$key]['alerted'] = !empty($shared['alerted']);
+                }
+                if (!array_key_exists('last_alert_at', $devicesState[$key]) && !empty($shared['last_alert_at'])) {
+                    $devicesState[$key]['last_alert_at'] = $shared['last_alert_at'];
+                }
             }
         }
     } catch (Throwable $e) {

@@ -64,6 +64,7 @@ function pointeuse_health_run(array $cfg, ?string $onlyKey = null): array {
     $okList = [];
     $koList = [];
     $alerts = [];
+    $reminders = [];
     $recoveries = [];
     $suppressed = 0;
     $mailResults = [];
@@ -121,8 +122,18 @@ function pointeuse_health_run(array $cfg, ?string $onlyKey = null): array {
             $alerts[] = $item;
             $devicesState[$key]['last_alert_at'] = $now;
             $devicesState[$key]['alerted'] = true;
+        } else {
+            $shouldReminder = alerts_should_send_reminder($devicesState[$key], $cfg, $inWindow);
+            if ($shouldReminder && $suppressNetworkAlerts && network_path_is_down(network_path_for_ip($ip))) {
+                $shouldReminder = false;
+                $suppressed++;
+            }
+            if ($shouldReminder) {
+                $reminders[] = $item;
+                $devicesState[$key]['last_alert_at'] = $now;
+            }
         }
-        app_log("[POINTEUSE-HEALTH][KO] $name ($ip:$port) err={$item['error']}" . ($shouldAlert ? '' : ' [alert suppressed]'), $log);
+        app_log("[POINTEUSE-HEALTH][KO] $name ($ip:$port) err={$item['error']}" . ($shouldAlert || !empty($shouldReminder) ? '' : ' [alert suppressed]'), $log);
     }
 
     $summary = [
@@ -133,6 +144,7 @@ function pointeuse_health_run(array $cfg, ?string $onlyKey = null): array {
         'ok'=>$okList,
         'ko'=>$koList,
         'alerts_sent'=>$alerts,
+        'reminders_sent'=>$reminders,
         'recoveries_sent'=>$recoveries,
         'alerts_suppressed'=>$suppressed,
     ];
@@ -154,6 +166,15 @@ function pointeuse_health_run(array $cfg, ?string $onlyKey = null): array {
             $tpl = pointeuse_mail_batch('offline', $alerts, $cfg, $now);
             $mailResults['offline'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text']);
             app_log('[POINTEUSE-HEALTH] Alert mail: ' . json_encode($mailResults['offline']), $log);
+        }
+    }
+    if ($sendAlerts && !empty($reminders)) {
+        if ($storeNotify) {
+            $mailResults['reminder'] = pointeuse_aggregate_mail_results(pointeuse_send_status_mails($mailer, $reminders, 'reminder', $cfg, $log, 'POINTEUSE-HEALTH'));
+        } else {
+            $tpl = pointeuse_mail_batch('offline', $reminders, $cfg, $now);
+            $mailResults['reminder'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text'], pointeuse_admin_recipients($cfg));
+            app_log('[POINTEUSE-HEALTH] Reminder mail: ' . json_encode($mailResults['reminder']), $log);
         }
     }
     if ($sendAlerts && !empty($recoveries)) {
@@ -222,6 +243,7 @@ function pointeuse_run(array $cfg): array {
     $timeSyncState = $timeSyncEnabled ? read_json_file($timeSyncFile, ['devices'=>[], 'runs'=>[]]) : null;
 
     $alerts = [];
+    $reminders = [];
     $recoveries = [];
     $results = [];
     $okCount = 0; $koCount = 0;
@@ -293,8 +315,17 @@ function pointeuse_run(array $cfg): array {
                 $alerts[] = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port,'error'=>$entry['error']];
                 $devicesState[$key]['last_alert_at'] = $now;
                 $devicesState[$key]['alerted'] = true;
+            } else {
+                $shouldReminder = alerts_should_send_reminder($devicesState[$key], $cfg, $inWindow);
+                if ($shouldReminder && $suppressNetworkAlerts && network_path_is_down(network_path_for_ip($ip))) {
+                    $shouldReminder = false;
+                }
+                if ($shouldReminder) {
+                    $reminders[] = ['id'=>$id,'name'=>$name,'ip'=>$ip,'port'=>$port,'error'=>$entry['error']];
+                    $devicesState[$key]['last_alert_at'] = $now;
+                }
             }
-            app_log("[POINTEUSE][KO] $name ($ip:$port) err={$entry['error']}" . ($shouldAlert ? '' : ' [alert suppressed]'), $log);
+            app_log("[POINTEUSE][KO] $name ($ip:$port) err={$entry['error']}" . ($shouldAlert || !empty($shouldReminder) ? '' : ' [alert suppressed]'), $log);
         }
         $results[] = $entry;
     }
@@ -329,6 +360,15 @@ function pointeuse_run(array $cfg): array {
             app_log('[POINTEUSE] Alert mail offline: ' . json_encode($mailResults['offline']), $log);
         }
     }
+    if (!empty($reminders)) {
+        if ($storeNotify) {
+            $mailResults['reminder'] = pointeuse_aggregate_mail_results(pointeuse_send_status_mails($mailer, $reminders, 'reminder', $cfg, $log, 'POINTEUSE'));
+        } else {
+            $tpl = pointeuse_mail_batch('offline', $reminders, $cfg, $now);
+            $mailResults['reminder'] = $mailer->sendHtml($tpl['subject'], $tpl['html'], $tpl['text'], pointeuse_admin_recipients($cfg));
+            app_log('[POINTEUSE] Reminder mail: ' . json_encode($mailResults['reminder']), $log);
+        }
+    }
     if (!empty($recoveries)) {
         if ($storeNotify) {
             $mailResults['recovery'] = pointeuse_aggregate_mail_results(pointeuse_send_status_mails($mailer, $recoveries, 'recovery', $cfg, $log, 'POINTEUSE'));
@@ -340,6 +380,7 @@ function pointeuse_run(array $cfg): array {
     }
 
     $run['alerts_sent'] = $alerts;
+    $run['reminders_sent'] = $reminders;
     $run['recoveries_sent'] = $recoveries;
     $run['mail_results'] = $mailResults;
     $run['output_dir'] = $outDir;
