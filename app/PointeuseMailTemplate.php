@@ -19,8 +19,7 @@ function pointeuse_mail_date(array $cfg, ?string $date = null): string {
 }
 
 function pointeuse_mail_shell(string $title, string $icon, string $accent, string $contentHtml, array $cfg, ?string $date = null): string {
-    $brand = pointeuse_mail_e($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs / Pointeuses');
-    $sig = $brand . ' - ' . pointeuse_mail_date($cfg, $date);
+    $sig = 'Monitoring';
     return '<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
         . '<body style="margin:0;padding:24px 12px;background:#f4f6f9;font-family:Segoe UI,Arial,Helvetica,sans-serif;color:#1f2937;">'
         . '<div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;">'
@@ -79,7 +78,7 @@ function pointeuse_mail_offline(array $dev, array $cfg, ?string $detail = null):
         . " - Verifier le cable d'alimentation ;\n"
         . " - Verifier le cable Ethernet (RJ45).\n\n"
         . ($detailClean !== '' ? "Detail technique: {$detailClean}\n\n" : '')
-        . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses') . ' - ' . pointeuse_mail_date($cfg);
+        . 'Monitoring';
     return ['subject'=>$subject, 'html'=>$html, 'text'=>$text];
 }
 
@@ -103,7 +102,7 @@ function pointeuse_mail_recovery(array $dev, array $cfg): array {
         . "Adresse IP: {$ip}:{$port}\n\n"
         . (!empty($dev['machineNo']) ? "N° machine: {$dev['machineNo']}\n\n" : '')
         . "Heure: " . pointeuse_mail_date($cfg) . "\n\n"
-        . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses') . ' - ' . pointeuse_mail_date($cfg);
+        . 'Monitoring';
     return ['subject'=>$subject, 'html'=>$html, 'text'=>$text];
 }
 
@@ -140,7 +139,7 @@ function pointeuse_mail_reminder(array $dev, array $cfg, bool $forAdmin = false,
         . "Heure: " . pointeuse_mail_date($cfg) . "\n\n"
         . $checklistText
         . ($forAdmin && $detailClean !== '' ? "Detail technique: {$detailClean}\n\n" : '')
-        . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses') . ' - ' . pointeuse_mail_date($cfg);
+        . 'Monitoring';
     return ['subject'=>$subject, 'html'=>$html, 'text'=>$text];
 }
 
@@ -183,7 +182,7 @@ function monitor_mail_batch(string $kind, array $items, array $cfg, ?string $dat
         . "Bonjour {$greeting},\n\n"
         . $intro . "\n\n"
         . $textLines
-        . ($cfg['smtp']['from_name'] ?? 'Monitoring Compteurs/Pointeuses') . ' - ' . pointeuse_mail_date($cfg, $date);
+        . 'Monitoring';
     return ['subject'=>$subject, 'html'=>$html, 'text'=>$text];
 }
 

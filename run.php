@@ -59,6 +59,18 @@ if ($testMail) {
     exit($r['ok'] ? 0 : 1);
 }
 
+if (in_array('--status-mail-once', $args, true) || in_array('--status-mail-once-dry-run', $args, true)) {
+    require_once __DIR__ . '/app/StatusMailOnce.php';
+    $dry = in_array('--status-mail-once-dry-run', $args, true);
+    $r = status_mail_once_send($cfg, $dry);
+    $results['status_mail_once'] = $r;
+    foreach ($r['items'] as $it) {
+        echo strtoupper($it['kind']) . ' | ' . $it['name'] . ' | ' . implode(', ', $it['to']) . ' | ' . ($it['ok'] ? 'OK' : 'FAIL ' . $it['error']) . ' | ' . $it['subject'] . "\n";
+    }
+    echo 'SUMMARY: ' . json_encode($r['groups']) . " sent={$r['sent']} failed={$r['failed']} dry_run=" . ($dry ? 'yes' : 'no') . "\n";
+    exit($r['ok'] ? 0 : 1);
+}
+
 if ($doNetworkCheck) {
     $results['network_check'] = network_diagnostics($cfg);
     network_save_diagnostics($results['network_check']);
