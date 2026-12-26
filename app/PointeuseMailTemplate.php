@@ -116,13 +116,11 @@ function pointeuse_mail_reminder(array $dev, array $cfg, bool $forAdmin = false,
     $checklistHtml = '<div style="margin:18px 0;padding:14px 16px;background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;border-radius:4px;font-size:14px;line-height:1.8;color:#7f1d1d;">'
         . '<div><strong>&#128293; Alimentation :</strong> v&eacute;rifier le c&acirc;ble d&rsquo;alimentation et la prise.</div>'
         . '<div><strong>&#128246; R&eacute;seau :</strong> v&eacute;rifier le c&acirc;ble Ethernet (RJ45) et le voyant r&eacute;seau.</div>'
-        . '<div><strong>&#128260; Routeur :</strong> red&eacute;marrer la box / le switch si le c&acirc;ble est correct.</div>'
         . '<div><strong>&#128222; Si le probl&egrave;me persiste :</strong> pr&eacute;venir le service informatique.</div>'
         . '</div>';
     $checklistText = "A verifier :\n"
         . " - Alimentation : verifier le cable d'alimentation et la prise ;\n"
         . " - Reseau : verifier le cable Ethernet (RJ45) et le voyant reseau ;\n"
-        . " - Routeur : redemarrer la box / le switch si le cable est correct ;\n"
         . " - Si le probleme persiste : prevenir le service informatique.\n\n";
 
     $content = '<p style="margin:0 0 18px;">Bonjour ' . pointeuse_mail_e($greeting) . ',</p>'
