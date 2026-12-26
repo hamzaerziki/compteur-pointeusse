@@ -237,9 +237,9 @@ function app_pointeuse_is_removed(array $dev): bool {
     $id = strtolower(trim((string)($dev['id'] ?? '')));
     $name = app_norm_store_key((string)($dev['name'] ?? ''));
     $key = trim((string)($dev['ip'] ?? '')) . ':' . (int)($dev['port'] ?? 4370) . '|' . trim((string)($dev['machineNo'] ?? ''));
-    return in_array($id, ['p_35_137', 'p_28_133', 'p_11_112'], true)
+    return in_array($id, ['p_35_137', 'p_28_133', 'p_11_112', 'p_2_104'], true)
         || in_array($name, ['m avenu'], true)
-        || in_array($key, ['192.168.1.201:4370|137', '192.168.36.201:4370|112'], true);
+        || in_array($key, ['192.168.1.201:4370|137', '192.168.36.201:4370|112', '192.168.27.201:4370|104'], true);
 }
 
 function app_pointeuse_state_is_removed(string $key, array $state = []): bool {

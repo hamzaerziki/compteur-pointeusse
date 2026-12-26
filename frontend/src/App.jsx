@@ -311,6 +311,16 @@ function pickLastCheck(...items) {
   }
   return best
 }
+function droppedToday(r) {
+  if (r.status !== 'ko' || !r.lastOn || !r.lastOff) return null
+  const today = new Date()
+  const dayStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const onDay = String(r.lastOn).slice(0, 10)
+  const offDay = String(r.lastOff).slice(0, 10)
+  if (offDay !== dayStr(today) || onDay >= offDay) return null
+  const y = new Date(); y.setDate(y.getDate() - 1)
+  return onDay === dayStr(y) ? 'OK hier → KO aujourd’hui' : `OK le ${onDay} → KO aujourd’hui`
+}
 function buildMergedDevices(status) {
   const compteurState = status?.compteur?.devices || {}
   const pointeuseState = status?.pointeuse?.devices || {}
@@ -374,7 +384,7 @@ function buildMergedDevices(status) {
     seenPAddr.add(addr)
     const r = pointeuseState[key] || pointeuseByAddr[addr] || {}
     const mNo = machineNo || String(key.split('|')[1] || '') || '-'
-    rows.push({ key: `pointeuse-${key}`, type: 'Pointeuse', code: mNo, name: dev.name || r.name || '-', ipPort: addr, path: networkPath(ip), machineNo: mNo, status: r.status || null, lastOn: r.last_ok_at || null, lastOff: r.last_ko_at || null, lastCheck: latestDate(r.last_check_at, r.checked_at, r.last_ok_at, r.last_ko_at), source: r.last_check_at ? 'Verification pointeuse' : 'Configure', lastError: r.last_error || '' })
+    rows.push({ key: `pointeuse-${key}`, type: 'Pointeuse', code: mNo, name: dev.name || r.name || '-', ipPort: addr, path: networkPath(ip), machineNo: mNo, status: r.status || null, lastOn: r.last_ok_at || null, lastOff: r.last_ko_at || null, lastCheck: latestDate(r.last_check_at, r.checked_at, r.last_ok_at, r.last_ko_at), source: r.last_check_at ? 'Verification pointeuse' : 'Configure', lastError: r.last_error || '', dropped: null })
   }
   for (const [key, r] of Object.entries(pointeuseState)) {
     if (seenP.has(String(key))) continue
@@ -382,6 +392,8 @@ function buildMergedDevices(status) {
     if (seenPAddr.has(String(ipPort))) continue
     rows.push({ key: `pointeuse-${key}`, type: 'Pointeuse', code: machineNo || '-', name: r.name || '-', ipPort: ipPort || '-', path: networkPath((ipPort || '').split(':')[0]), machineNo: machineNo || '-', status: r.status || null, lastOn: r.last_ok_at || null, lastOff: r.last_ko_at || null, lastCheck: latestDate(r.last_check_at, r.checked_at, r.last_ok_at, r.last_ko_at), source: 'Verification pointeuse', lastError: r.last_error || '' })
   }
+
+  for (const row of rows) if (row.type === 'Pointeuse') row.dropped = droppedToday(row)
 
   return rows.sort((a, b) => {
     const as = a.status === 'ko' ? 0 : a.status === 'ok' ? 2 : 1
@@ -808,7 +820,7 @@ function Pointeuses({ status, rows, canRun, canHealth, onRun, onHealth, running 
                   <td className="cell-name">{fmt(r.name)}</td>
                   <td className="cell-ip">{fmt(r.ipPort)}</td>
                   <td className="mono">{fmt(r.machineNo)}</td>
-                  <td><Pill status={r.status} /></td>
+                  <td><Pill status={r.status} />{r.dropped ? <div className="small" style={{ color: '#b45309', marginTop: 4, fontWeight: 600 }}>{r.dropped}</div> : null}</td>
                   <td className="muted">{fmtDate(r.lastOn)}</td>
                   <td className="muted">{fmtDate(r.lastOff)}</td>
                   <td className="muted">{fmtDate(r.lastCheck)}</td>

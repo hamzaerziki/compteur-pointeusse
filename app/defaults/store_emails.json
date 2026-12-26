@@ -23,7 +23,6 @@
     "outlet.tetouan@safari.ma",
     "lacoste.tcc@safari.ma",
     "gant.moroccomall@safari.ma",
-    "p_2_104",
     "p_3_105",
     "p_13_114",
     "p_26_130",
@@ -74,7 +73,6 @@
   },
   "device_overrides": {
     "p_1_101": null,
-    "p_2_104": "stepin.jadida@safari.ma",
     "p_3_105": "gant.moroccomall@safari.ma",
     "p_4_106": "stepin.moroccomall@safari.ma",
     "p_5_107": "longchamp.moroccomall@safari.ma",

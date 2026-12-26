@@ -7,13 +7,6 @@
     "machineNo": "101"
   },
   {
-    "id": "p_2_104",
-    "name": "STEPIN MARJANE EL JA",
-    "ip": "192.168.27.201",
-    "port": 4370,
-    "machineNo": "104"
-  },
-  {
     "id": "p_3_105",
     "name": "GANT MOROCCO MALL",
     "ip": "192.168.16.201",
